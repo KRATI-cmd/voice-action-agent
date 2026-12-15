@@ -14,6 +14,8 @@ export interface EmailDraft {
   sentAt?: string;
   /** Set when a restart interrupted a send: the user must check Sent before sending again. */
   recoveryNote?: string;
+  /** The user asked to send and the approval card is showing; cleared by any edit, cancel or send. */
+  awaitingSendApproval?: boolean;
 }
 
 /** A side-effecting action the agent prepared but the user hasn't confirmed yet. */

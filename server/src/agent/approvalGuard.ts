@@ -59,7 +59,7 @@ export async function approveAndSend(
     };
   }
 
-  const approved: EmailDraft = { ...draft, status: "approved_for_send" };
+  const approved: EmailDraft = { ...draft, status: "approved_for_send", awaitingSendApproval: false };
   sessionStore.setActiveEmailDraft(sessionId, approved);
   try {
     const messageId = await timed("send", { sessionId, draftId: approved.id, revisionCount: approved.revisionCount }, () => send(approved));
@@ -68,7 +68,7 @@ export async function approveAndSend(
     return { status: 200, body: { success: true, messageId, activeEmailDraft: sent } };
   } catch (error) {
     // Unlock so the user can fix the problem and retry.
-    sessionStore.setActiveEmailDraft(sessionId, { ...draft, status: "draft" });
+    sessionStore.setActiveEmailDraft(sessionId, { ...draft, status: "draft", awaitingSendApproval: false });
     return {
       status: isConfigError?.(error) ? 503 : 502,
       body: {

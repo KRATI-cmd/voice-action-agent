@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sessionStore } from "./sessionStore.js";
 import { EmailDraft } from "./types.js";
+import { contactStore } from "./contacts.js";
 
 // Models sometimes return escaped newlines ("\\n", even "\\\\n") as literal text; turn them into real ones.
 const normalizeBody = (s: string) =>
@@ -60,7 +61,40 @@ function askForMissing(issues: Record<string, string[] | undefined>, fallback: s
   return asks.length ? `I didn't catch ${asks.join(", ")}. Could you tell me?` : fallback;
 }
 
-export function executeDraftEmail(sessionId: string, rawArgs: unknown) {
+/**
+ * Turns spoken names ("Priya", "my manager") in to/cc into saved addresses before validation. Real or
+ * dictated addresses are left to normalizeAddress. Unknown or ambiguous names are kept as spoken (they
+ * fail validation and get flagged) and reported in `notes`, so the reply can ask instead of guess.
+ */
+export function resolveContacts(rawArgs: unknown): { args: unknown; notes: string[] } {
+  const notes: string[] = [];
+  if (!rawArgs || typeof rawArgs !== "object") return { args: rawArgs, notes };
+  const args = { ...(rawArgs as Record<string, unknown>) };
+  for (const key of ["to", "cc"] as const) {
+    const list = args[key];
+    if (!Array.isArray(list)) continue;
+    args[key] = list.map((item) => {
+      if (typeof item !== "string" || isValidEmail(normalizeAddress(item))) return item;
+      const r = contactStore.resolve(item);
+      if (r.status === "found") {
+        notes.push(`"${item.trim()}" -> ${r.contact.name} <${r.contact.email}>. Tell the user who you picked so they can correct it.`);
+        return r.contact.email;
+      }
+      if (r.status === "ambiguous") {
+        notes.push(`"${item.trim()}" matches several contacts (${r.matches.map((m) => m.name).join(", ")}). Ask the user which one.`);
+      } else {
+        notes.push(`"${item.trim()}" is not a saved contact and not an email address. Ask the user for the address.`);
+      }
+      return item;
+    });
+  }
+  return { args, notes };
+}
+
+const withNotes = (message: string, notes: string[]) => (notes.length ? `${message} Recipients: ${notes.join(" ")}` : message);
+
+export function executeDraftEmail(sessionId: string, rawInput: unknown) {
+  const { args: rawArgs, notes } = resolveContacts(rawInput);
   const parsed = draftEmailSchema.safeParse(rawArgs);
   if (!parsed.success) {
     return {
@@ -87,11 +121,12 @@ export function executeDraftEmail(sessionId: string, rawArgs: unknown) {
   return {
     ok: true as const,
     draft,
-    message: `Created new email draft (${draft.id}) for ${draft.to.join(", ")}.`,
+    message: withNotes(`Created new email draft (${draft.id}) for ${draft.to.join(", ")}.`, notes),
   };
 }
 
-export function executeReviseEmail(sessionId: string, rawArgs: unknown) {
+export function executeReviseEmail(sessionId: string, rawInput: unknown) {
+  const { args: rawArgs, notes } = resolveContacts(rawInput);
   const currentDraft = sessionStore.getActiveEmailDraft(sessionId);
   if (!currentDraft) {
     return {
@@ -128,6 +163,7 @@ export function executeReviseEmail(sessionId: string, rawArgs: unknown) {
     subject: parsed.data.subject ?? currentDraft.subject,
     body: parsed.data.body ?? currentDraft.body,
     status: "draft",
+    awaitingSendApproval: false, // any edit invalidates a pending approval: the user must review the new version
     revisionCount: currentDraft.revisionCount + 1,
     updatedAt: new Date().toISOString(),
   };
@@ -138,6 +174,6 @@ export function executeReviseEmail(sessionId: string, rawArgs: unknown) {
     ok: true as const,
     draft: updatedDraft,
     changeSummary: parsed.data.changeSummary,
-    message: `Updated email draft (${updatedDraft.id}) to revision #${updatedDraft.revisionCount}.`,
+    message: withNotes(`Updated email draft (${updatedDraft.id}) to revision #${updatedDraft.revisionCount}.`, notes),
   };
 }

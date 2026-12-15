@@ -1,0 +1,32 @@
+:root { color-scheme: light dark; --accent:#2563eb; --warn:#b45309; --border:#8884; font-family: system-ui, sans-serif; }
+body { margin:0; }
+.app { max-width: 640px; margin: 0 auto; padding: 12px; display:flex; flex-direction:column; gap:12px; min-height:100dvh; box-sizing:border-box; }
+header { display:flex; justify-content:space-between; align-items:center; }
+h1 { font-size:1.1rem; margin:0; }
+.log { flex:1; overflow:auto; max-height:40dvh; }
+.msg { margin:.3rem 0; } .msg.me { opacity:.8; }
+.muted { color:#888; }
+.card { border:1px solid var(--border); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; }
+.card.approval { border-color:var(--accent); }
+dl { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin:0; } dt { color:#888; } dd { margin:0; word-break:break-word; }
+.body { white-space:pre-wrap; font:inherit; margin:0; padding:8px; background:#8881; border-radius:8px; }
+.row { display:flex; gap:8px; justify-content:flex-end; }
+button { padding:10px 14px; border-radius:10px; border:1px solid var(--border); background:transparent; color:inherit; font:inherit; cursor:pointer; }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+button.wide { width:100%; } button:disabled { opacity:.5; cursor:default; }
+.composer { display:flex; gap:8px; position:sticky; bottom:0; padding-top:8px; }
+.composer input { flex:1; padding:10px; border-radius:10px; border:1px solid var(--border); font:inherit; background:transparent; color:inherit; }
+.mic.on { background:#dc2626; color:#fff; }
+.warn { color:var(--warn); margin:0; }
+.badge { padding:3px 10px; border-radius:999px; font-size:.8rem; background:#8882; }
+.phase-drafting { background:#2563eb22; } .phase-awaiting_send_approval, .phase-awaiting_action_confirmation { background:#f59e0b33; }
+.phase-sending { background:#f59e0b33; } .phase-sent { background:#16a34a33; }
+label { display:flex; flex-direction:column; gap:4px; color:#888; font-size:.85rem; }
+label input, label textarea { padding:8px; border-radius:8px; border:1px solid var(--border); font:inherit; background:transparent; color:inherit; }
+.row.between { justify-content:space-between; align-items:center; }
+.link { border:none; padding:4px 0; color:var(--accent); background:none; }
+.contacts ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+.contacts li { display:flex; justify-content:space-between; align-items:center; gap:8px; word-break:break-word; }
+.contacts form { display:flex; flex-direction:column; gap:8px; }
+.heard { color:var(--accent); margin:0; font-size:.9rem; }
+.toggle { display:flex; gap:6px; align-items:center; font-size:.85rem; color:#888; }

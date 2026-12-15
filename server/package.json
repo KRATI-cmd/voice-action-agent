@@ -7,7 +7,8 @@
     "test": "vitest run",
     "dev": "tsx watch src/index.ts",
     "smoke:gmail": "tsx scripts/smoke-gmail.mts",
-    "smoke:tasks": "tsx scripts/smoke-tasks.mts"
+    "smoke:tasks": "tsx scripts/smoke-tasks.mts",
+    "e2e:session": "tsx scripts/e2e-session.mts"
   },
   "keywords": [],
   "author": "",

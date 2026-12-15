@@ -7,7 +7,8 @@ import { z } from "zod";
 import { env } from "./config/env.js";
 import crypto from "node:crypto";
 import { runAgentTurn, syncActiveDraftToGmail } from "./agent/router.js";
-import { executeReviseEmail, invalidRecipients } from "./agent/emailTools.js";
+import { executeReviseEmail, invalidRecipients, isValidEmail } from "./agent/emailTools.js";
+import { contactStore } from "./agent/contacts.js";
 import { approveAndSend } from "./agent/approvalGuard.js";
 import { withSessionLock } from "./agent/sessionLock.js";
 import { friendlyError } from "./agent/userErrors.js";
@@ -15,6 +16,7 @@ import { log } from "./logger.js";
 import { confirmPendingAction, cancelPendingAction } from "./agent/taskTools.js";
 import { googleTasksApi } from "./services/tasksService.js";
 import { sessionStore } from "./agent/sessionStore.js";
+import { handleTurn, handleConfirm, requestSendApproval, sessionState } from "./agent/sessionManager.js";
 import {
   gmailStatus,
   getAuthUrl,
@@ -281,6 +283,133 @@ app.get("/api/session/state", (req, res) => {
     activeEmailDraft: sessionStore.getActiveEmailDraft(sessionId.data),
     pendingAction: sessionStore.getPendingAction(sessionId.data),
   });
+});
+
+// ---- Contacts: spoken names -> saved addresses ----
+
+const contactSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(80),
+  email: z.string().trim().toLowerCase().refine(isValidEmail, "Not a valid email address"),
+  aliases: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
+});
+
+app.get("/api/contacts", (_req, res) => {
+  res.json({ success: true, contacts: contactStore.list() });
+});
+
+app.post("/api/contacts", (req, res) => {
+  const parsed = contactSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: "Invalid contact", issues: parsed.error.flatten().fieldErrors });
+    return;
+  }
+  const contact = contactStore.add(parsed.data);
+  log.info("contact_saved", { contactId: contact.id }); // never log the name or address
+  res.json({ success: true, contact, contacts: contactStore.list() });
+});
+
+app.delete("/api/contacts/:id", (req, res) => {
+  const removed = contactStore.remove(req.params.id);
+  res.status(removed ? 200 : 404).json({ success: removed, contacts: contactStore.list() });
+});
+
+// ---- Session endpoints (Day 6): every response carries { sessionId, phase, activeDraft, spokenResponse, ... } ----
+
+const managerDeps = { sender: { send: sendApprovedEmail, isConfigError: (e: unknown) => e instanceof GmailNotConfiguredError } };
+const sessionIdParam = z.string().min(1).max(100);
+
+app.get("/api/session/:id", (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  if (!id.success) { res.status(400).json({ success: false, message: "Invalid session id" }); return; }
+  res.json(sessionState(id.data));
+});
+
+app.post("/api/session/:id/turn", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  const body = z.object({ prompt: z.string().min(1, "prompt is required") }).safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ success: false, message: "Invalid request", issues: body.success ? undefined : body.error.flatten().fieldErrors });
+    return;
+  }
+  try {
+    const result = await handleTurn(id.data, body.data.prompt, managerDeps);
+    res.status(result.status).json(result.body);
+  } catch (error) {
+    log.error("turn_failed", { sessionId: id.data, error });
+    const friendly = friendlyError(error);
+    res
+      .status(friendly.code === "busy" || friendly.code === "timeout" ? 503 : 500)
+      .json(sessionState(id.data, friendly.message, { success: false, code: friendly.code }));
+  }
+});
+
+const sessionConfirmSchema = z.object({
+  decision: z.enum(["approve", "cancel"]),
+  target: z.enum(["send", "action"]).optional(),
+  draftId: z.string().min(1).optional(),
+  revisionCount: z.number().int().min(0).optional(),
+  actionId: z.string().min(1).optional(),
+  // Approving needs an explicit true, like /api/email/approve-send.
+  confirm: z.boolean().optional(),
+});
+
+app.post("/api/session/:id/confirm", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  const body = sessionConfirmSchema.safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ success: false, message: "Invalid request", issues: body.success ? undefined : body.error.flatten().fieldErrors });
+    return;
+  }
+  if (body.data.decision === "approve" && body.data.confirm !== true) {
+    res.status(400).json({ success: false, message: "Explicit confirmation (confirm: true) is required" });
+    return;
+  }
+  try {
+    log.info("session_confirm", { sessionId: id.data, decision: body.data.decision, target: body.data.target });
+    const result = await handleConfirm(id.data, body.data, managerDeps);
+    res.status(result.status).json(result.body);
+  } catch (error) {
+    log.error("confirm_failed", { sessionId: id.data, error });
+    res.status(500).json(sessionState(id.data, friendlyError(error).message, { success: false, code: "error" }));
+  }
+});
+
+// Typed edit from the draft card (no model, so addresses can't be misheard). Any edit cancels a pending approval.
+app.post("/api/session/:id/edit", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  const body = updateDraftSchema.omit({ sessionId: true }).safeParse(req.body);
+  if (!id.success || !body.success) { res.status(400).json({ success: false, message: "Invalid request" }); return; }
+  const sessionId = id.data;
+  const { draftId, ...fields } = body.data;
+  const clean = (list?: string[]) => list?.map((s) => s.trim()).filter(Boolean);
+  await withSessionLock(sessionId, async () => {
+    const draft = sessionStore.getActiveEmailDraft(sessionId);
+    if (!draft || draft.id !== draftId) {
+      res.status(404).json(sessionState(sessionId, "That draft is no longer active.", { success: false, code: "stale_draft" }));
+      return;
+    }
+    const result = executeReviseEmail(sessionId, {
+      to: clean(fields.to), cc: clean(fields.cc),
+      subject: fields.subject?.trim() || undefined, body: fields.body?.trim() || undefined,
+      changeSummary: "edited by hand",
+    });
+    if (!result.ok) {
+      res.status(400).json(sessionState(sessionId, result.error, { success: false, code: "edit_refused" }));
+      return;
+    }
+    const gmailSync = await syncActiveDraftToGmail(sessionId);
+    const bad = invalidRecipients(result.draft);
+    res.json(sessionState(sessionId, bad.length ? `Saved, but this isn't a valid email address: ${bad.join(", ")}` : "Draft updated.", { gmailSync }));
+  });
+});
+
+// Send-approval step on its own (button "Send" before the card exists): body { draftId, revisionCount }.
+app.post("/api/session/:id/request-send", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  const body = z.object({ draftId: z.string().min(1), revisionCount: z.number().int().min(0) }).safeParse(req.body);
+  if (!id.success || !body.success) { res.status(400).json({ success: false, message: "Invalid request" }); return; }
+  const result = await requestSendApproval(id.data, body.data.draftId, body.data.revisionCount);
+  res.status(result.status).json(result.body);
 });
 
 app.post("/api/email/approve-send", async (req, res) => {

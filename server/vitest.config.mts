@@ -7,6 +7,6 @@ export default defineConfig({
     // vmThreads runs the suite correctly.
     pool: "vmThreads",
     // Keep tests hermetic and quiet: no session file on disk, no log output.
-    env: { SESSION_STORE_PATH: "", LOG_LEVEL: "silent" },
+    env: { SESSION_STORE_PATH: "", CONTACTS_PATH: "", LOG_LEVEL: "silent" },
   },
 });

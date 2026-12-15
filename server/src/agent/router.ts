@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type, FunctionDeclaration, Content } from "@google/genai";
 import { env } from "../config/env.js";
+import { contactStore } from "./contacts.js";
 import { sessionStore } from "./sessionStore.js";
 import { executeDraftEmail, executeReviseEmail, invalidRecipients } from "./emailTools.js";
 import type { EmailDraft } from "./types.js";
@@ -210,6 +211,9 @@ async function runAgentTurnUnlocked(sessionId: string, rawPrompt: string, tasksA
     "Use revise_email whenever the user asks to edit, shorten, rephrase, or update the active email draft.",
     "When a revision changes a detail that also appears in the subject (time, date, topic), update the subject too so it stays consistent with the body.",
     "Email addresses dictated by voice are often misheard or spelled out letter by letter (e.g. \"j o s h i at gmail dot com\"). Assemble them into one lowercase address with no spaces; never invent a domain or guess missing letters. If an address is unclear, keep what the user said and tell them to check it.",
+    contactStore.spokenNames().length
+      ? `Saved contacts the user may refer to by name (addresses are filled in by the app): ${contactStore.spokenNames().join(", ")}. When the user names one, put the name exactly as they said it in to/cc; do not invent an address. After drafting, say who you resolved the recipient to and ask them to correct it if wrong.`
+      : "",
     `Today's date is ${todayText}. Use it to turn "tomorrow", "next Friday" etc. into YYYY-MM-DD for task due dates.`,
     "Route each request to ONE area: email (draft_email, revise_email), tasks/reminders (create_task, list_tasks, complete_task, delete_task), or just answer in plain text. 'Remind me to…' and 'add a task…' are tasks, not emails.",
     "delete_task never deletes by itself: it asks the user to confirm. Never claim something was deleted. If the user is just chatting or asking a question, answer briefly without calling a tool.",

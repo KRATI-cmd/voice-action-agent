@@ -503,8 +503,10 @@
       $("raw").textContent = JSON.stringify(data, null, 2);
       showTyping(false);
       if (!res.ok || data.success === false) {
-        addMsg("Error", data.details || data.message || `HTTP ${res.status}`, true);
+        const problem = data.message || "Something went wrong. Please try again.";
+        addMsg("Error", problem, true);
         setStatus("Request failed. Your message is back in the box to retry.", true);
+        speak(problem); // say the recovery line out loud so a voice-only user isn't left in silence
         text.value = prompt; autoGrow();
         return;
       }
@@ -514,8 +516,9 @@
       speak(data.replyText);
     } catch (e) {
       showTyping(false);
-      addMsg("Error", "Cannot reach server: " + e.message, true);
+      addMsg("Error", "Cannot reach the server. Check your connection and try again.", true);
       setStatus("Network error", true);
+      speak("I can't reach the server. Check your connection and try again.");
       text.value = prompt; autoGrow();
     } finally {
       $("send").disabled = false;
