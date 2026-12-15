@@ -1,0 +1,33 @@
+export interface EmailDraft {
+  id: string;
+  to: string[];
+  cc: string[];
+  subject: string;
+  body: string;
+  status: "draft" | "approved_for_send" | "sent";
+  revisionCount: number;
+  updatedAt: string;
+  /** Id of the matching draft in Gmail, once synced. */
+  gmailDraftId?: string;
+  /** Gmail message id, once sent. */
+  sentMessageId?: string;
+  sentAt?: string;
+  /** Set when a restart interrupted a send: the user must check Sent before sending again. */
+  recoveryNote?: string;
+}
+
+/** A side-effecting action the agent prepared but the user hasn't confirmed yet. */
+export interface PendingAction {
+  id: string;
+  kind: "delete_task";
+  taskId: string;
+  title: string;
+  createdAt: string;
+}
+
+export interface AgentSession {
+  sessionId: string;
+  activeEmailDraft: EmailDraft | null;
+  pendingAction: PendingAction | null;
+  updatedAt: string;
+}

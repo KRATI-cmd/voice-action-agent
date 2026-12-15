@@ -1,0 +1,10 @@
+node_modules/
+data/
+.env
+.env.*
+!.env.example
+src/config/google-credentials.json
+src/config/google-token.json
+src/config/*.tmp
+*.tmp
+naukri-browser-profile/

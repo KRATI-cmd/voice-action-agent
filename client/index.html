@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>Voice Action Agent</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #eef0f4; --text: #111827; --muted: #6b7280;
+    --border: #e3e6eb; --accent: #4f46e5; --accent-soft: #eef2ff; --on-accent: #fff;
+    --good: #15803d; --good-soft: #dcfce7; --warn: #b45309; --warn-soft: #fef3c7; --bad: #dc2626; --bad-soft: #fee2e2;
+    --radius: 16px; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 4px 16px rgba(16,24,40,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1020; --surface: #141a2e; --surface-2: #1c2440; --text: #e5e7eb; --muted: #94a3b8;
+      --border: #26304d; --accent: #818cf8; --accent-soft: #1e2350; --on-accent: #0b1020;
+      --good: #4ade80; --good-soft: #0f2e1d; --warn: #fbbf24; --warn-soft: #332508; --bad: #f87171; --bad-soft: #3a1414;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.3);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         display: flex; flex-direction: column; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  a { color: var(--accent); }
+
+  /* Header */
+  header { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border);
+           padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
+  .bar { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent);
+          display: grid; place-items: center; font-size: 18px; flex: none; }
+  .title { flex: 1; min-width: 0; }
+  .title h1 { font-size: 16px; margin: 0; line-height: 1.2; }
+  .title small { color: var(--muted); font-size: 12px; }
+  .icon-btn { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 6px 10px; font-size: 13px; }
+  #gmail { max-width: 720px; margin: 8px auto 0; font-size: 13px; padding: 6px 10px; border-radius: 10px;
+           display: flex; gap: 6px; align-items: center; background: var(--surface-2); color: var(--muted); }
+  #gmail.ok { background: var(--good-soft); color: var(--good); }
+  #gmail.warn { background: var(--warn-soft); color: var(--warn); }
+  #gmail a { color: inherit; font-weight: 600; }
+
+  /* Conversation */
+  main { flex: 1; overflow-y: auto; padding: 16px 16px 8px; }
+  .wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  #empty { text-align: center; color: var(--muted); padding: 28px 8px 8px; }
+  #empty h2 { color: var(--text); font-size: 18px; margin: 0 0 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+  .chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 7px 12px; font-size: 13px; text-align: left; }
+  .chip:hover { border-color: var(--accent); }
+  #msgs { display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 85%; padding: 9px 13px; border-radius: 18px; white-space: pre-wrap; word-wrap: break-word; box-shadow: var(--shadow); }
+  .msg.you { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 6px; }
+  .msg.agent { align-self: flex-start; background: var(--surface); border-bottom-left-radius: 6px; }
+  .msg.err { align-self: flex-start; background: var(--bad-soft); color: var(--bad); border-bottom-left-radius: 6px; box-shadow: none; }
+  .typing { display: inline-flex; gap: 4px; padding: 4px 2px; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  /* Draft card */
+  #draft { display: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+           box-shadow: var(--shadow); overflow: hidden; margin-top: 6px; }
+  .draft-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px;
+                background: var(--surface-2); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .badge { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; padding: 2px 10px; border-radius: 999px; }
+  .badge.draft { background: var(--accent-soft); color: var(--accent); }
+  .badge.sending { background: var(--warn-soft); color: var(--warn); }
+  .badge.sent { background: var(--good-soft); color: var(--good); }
+  .fields { padding: 10px 14px 0; font-size: 14px; }
+  .field { display: flex; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .field b { width: 64px; flex: none; color: var(--muted); font-weight: 500; }
+  .field span { min-width: 0; overflow-wrap: anywhere; }
+  .field.subject span { font-weight: 600; }
+  #d-body { white-space: pre-wrap; font: inherit; margin: 0; padding: 12px 14px; max-height: 320px; overflow-y: auto; }
+  .field span.bad { color: var(--bad); }
+  .field input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
+  .field input:focus { outline: none; border-color: var(--accent); }
+  #editBox { display: none; padding: 4px 14px 12px; }
+  #editBox .hint { font-size: 12px; color: var(--muted); margin: 6px 0 8px; }
+  #d-warn { display: none; margin: 8px 14px 0; padding: 8px 10px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-size: 13px; }
+  #d-sync { font-size: 12px; color: var(--muted); padding: 0 14px 10px; }
+  #d-sync.good { color: var(--good); } #d-sync.warn { color: var(--warn); }
+  .actions { display: flex; gap: 8px; padding: 0 14px 14px; }
+  .btn { flex: 1; border-radius: 12px; padding: 11px 12px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; }
+  .btn.primary { background: var(--good); border-color: var(--good); color: #fff; }
+  @media (prefers-color-scheme: dark) { .btn.primary { color: #052e16; } }
+  #confirmBox { display: none; margin: 0 14px 14px; padding: 12px; border-radius: 12px; background: var(--warn-soft); }
+  #confirmText { color: var(--text); font-size: 14px; margin-bottom: 10px; }
+  #confirmBox .actions { padding: 0; }
+
+  #pending { display: none; background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius); padding: 12px 14px; margin-top: 6px; }
+  #pendingText { margin-bottom: 10px; }
+  #pending .actions { padding: 0; }
+  .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+  details { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  details pre { white-space: pre-wrap; word-break: break-all; background: var(--surface); padding: 8px; border-radius: 8px; }
+
+  /* Composer */
+  footer { background: var(--surface); border-top: 1px solid var(--border); padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+  #status { max-width: 720px; margin: 0 auto 6px; min-height: 18px; font-size: 13px; color: var(--muted); text-align: center; }
+  #status.err { color: var(--bad); }
+  .composer { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; }
+  #mic { width: 52px; height: 52px; flex: none; border-radius: 50%; border: none; background: var(--accent); color: var(--on-accent);
+         font-size: 22px; display: grid; place-items: center; box-shadow: var(--shadow); transition: transform .15s; }
+  #mic:active { transform: scale(.94); }
+  #mic.listening { background: var(--bad); color: #fff; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(220,38,38,.45); } 70% { box-shadow: 0 0 0 14px rgba(220,38,38,0); } 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0); } }
+  .input { flex: 1; display: flex; align-items: flex-end; background: var(--surface-2); border: 1px solid var(--border); border-radius: 22px; padding: 4px 4px 4px 14px; }
+  .input:focus-within { border-color: var(--accent); }
+  #text { flex: 1; border: none; background: transparent; color: inherit; font: inherit; resize: none; outline: none;
+          padding: 9px 0; max-height: 140px; min-height: 22px; height: 40px; }
+  #send { width: 40px; height: 40px; flex: none; border-radius: 50%; border: none; background: var(--accent); color: var(--on-accent); font-size: 18px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="bar">
+    <div class="logo" aria-hidden="true">✉️</div>
+    <div class="title">
+      <h1>Voice Action Agent</h1>
+      <small>Session <span id="sid"></span></small>
+    </div>
+    <button class="icon-btn" id="newSession" title="Start a new session">＋ New</button>
+  </div>
+  <div id="gmail">Checking Gmail…</div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <div id="empty">
+      <h2>What should I write?</h2>
+      <div>Tap the mic and speak, or type below. Drafts appear here for review. Nothing is sent without your confirmation.</div>
+      <div class="chips">
+        <button class="chip" data-prompt="Draft an email to joshikrati03@gmail.com saying hello from my voice agent">✉️ Test email to myself</button>
+        <button class="chip" data-prompt="Draft an email to my team inviting them to a sync on Monday at 3 PM">📅 Invite team to a sync</button>
+        <button class="chip" data-prompt="Remind me to call the bank tomorrow">✅ Add a reminder</button>
+        <button class="chip" data-prompt="What's on my task list?">📋 My tasks</button>
+        <button class="chip" data-prompt="Draft a polite follow-up email asking for an update on my last request">🔁 Polite follow-up</button>
+      </div>
+    </div>
+
+    <div id="msgs"></div>
+
+    <section id="draft" aria-live="polite">
+      <div class="draft-head"><span>Email draft</span><span class="badge" id="d-badge"></span></div>
+      <div class="fields">
+        <div class="field"><b>To</b><span id="d-to"></span></div>
+        <div class="field"><b>Cc</b><span id="d-cc"></span></div>
+        <div class="field subject"><b>Subject</b><span id="d-subject"></span></div>
+      </div>
+      <div id="d-warn"></div>
+      <div id="editBox">
+        <div class="hint">Type addresses exactly. Separate several with commas.</div>
+        <div class="field"><b>To</b><input id="e-to" type="text" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><b>Cc</b><input id="e-cc" type="text" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><b>Subject</b><input id="e-subject" type="text"></div>
+        <div class="actions" style="padding:10px 0 0">
+          <button class="btn" id="btnEditCancel">Cancel</button>
+          <button class="btn primary" id="btnEditSave">Save</button>
+        </div>
+      </div>
+      <pre id="d-body"></pre>
+      <div id="d-sync"></div>
+      <div class="actions" id="draftActions">
+        <button class="btn" id="btnEdit">✎ Edit</button>
+        <button class="btn" id="btnRevise">🎤 Revise</button>
+        <button class="btn primary" id="btnSend">Confirm &amp; Send</button>
+      </div>
+      <div id="confirmBox" role="alertdialog" aria-labelledby="confirmText">
+        <div id="confirmText"></div>
+        <div class="actions">
+          <button class="btn" id="btnCancel">Cancel</button>
+          <button class="btn primary" id="btnYes">Yes, send it</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="pending" role="alertdialog" aria-labelledby="pendingText">
+      <div id="pendingText"></div>
+      <div class="actions">
+        <button class="btn" id="btnPendingCancel">Cancel</button>
+        <button class="btn danger" id="btnPendingYes">Yes, do it</button>
+      </div>
+    </section>
+
+    <details><summary>Raw response</summary><pre id="raw"></pre></details>
+  </div>
+</main>
+
+<footer>
+  <div id="status"></div>
+  <div class="composer">
+    <button id="mic" aria-label="Start or stop listening">🎤</button>
+    <div class="input">
+      <textarea id="text" rows="1" placeholder="Say or type a request…"></textarea>
+      <button id="send" aria-label="Send">➤</button>
+    </div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const mic = $("mic"), statusEl = $("status"), text = $("text"), main = $("main");
+  const params = new URLSearchParams(location.search);
+
+  // Same origin as the server, so no hardcoded IP. Override with ?api=http://host:3001 if hosted elsewhere.
+  const API = params.get("api") || "";
+
+  // Access key for remote use: open once with ?key=..., it's remembered and removed from the address bar.
+  if (params.get("key")) {
+    localStorage.setItem("vaa-key", params.get("key"));
+    params.delete("key");
+    history.replaceState(null, "", location.pathname + (params.toString() ? "?" + params : ""));
+  }
+  const headers = () => {
+    const h = { "Content-Type": "application/json" };
+    const k = localStorage.getItem("vaa-key");
+    if (k) h["x-access-key"] = k;
+    return h;
+  };
+
+  let sessionId = localStorage.getItem("vaa-session") || newId();
+  function newId() { const id = "web-" + Math.random().toString(36).slice(2, 10); localStorage.setItem("vaa-session", id); return id; }
+  $("sid").textContent = sessionId;
+
+  let currentDraft = null;
+
+  const setStatus = (s, err) => { statusEl.textContent = s; statusEl.className = err ? "err" : ""; };
+  const scrollDown = () => requestAnimationFrame(() => main.scrollTo({ top: main.scrollHeight, behavior: "smooth" }));
+  const updateEmpty = () => { $("empty").style.display = $("msgs").children.length || currentDraft ? "none" : "block"; };
+
+  function addMsg(who, content, isErr) {
+    const d = document.createElement("div");
+    d.className = "msg " + (isErr ? "err" : who === "You" ? "you" : "agent");
+    d.textContent = isErr ? "⚠️ " + content : content;
+    $("msgs").appendChild(d);
+    updateEmpty();
+    scrollDown();
+    return d;
+  }
+
+  let typingEl = null;
+  function showTyping(on) {
+    if (on && !typingEl) {
+      typingEl = document.createElement("div");
+      typingEl.className = "msg agent";
+      typingEl.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+      $("msgs").appendChild(typingEl);
+      scrollDown();
+    } else if (!on && typingEl) { typingEl.remove(); typingEl = null; }
+  }
+
+  // ---- Gmail connection banner ----
+  async function checkGmail() {
+    const box = $("gmail");
+    try {
+      const res = await fetch(API + "/api/gmail/status", { headers: headers() });
+      if (res.status === 401) {
+        box.className = "warn";
+        box.textContent = "🔒 Access key needed: open this page once with ?key=<APP_ACCESS_KEY> from server/.env.";
+        return;
+      }
+      const s = await res.json();
+      if (s.credentialsFound && s.authorized && s.tasksAuthorized === false) {
+        box.className = "warn";
+        box.innerHTML = s.canConnectHere
+          ? '● Gmail connected. Tasks not enabled yet: <a href="/auth/google">reconnect Google</a> to allow it'
+          : "● Gmail connected. Tasks not enabled: reconnect Google on the server PC (http://localhost:3001/auth/google)";
+      } else if (s.credentialsFound && s.authorized) {
+        box.className = "ok";
+        box.textContent = "● Gmail + Tasks connected";
+      } else if (!s.credentialsFound) {
+        box.className = "warn";
+        box.textContent = "● Gmail not set up: drafts stay local";
+      } else {
+        box.className = "warn";
+        box.innerHTML = s.canConnectHere
+          ? '● Gmail not connected. <a href="/auth/google">Connect Gmail</a>'
+          : "● Gmail not connected: open http://localhost:3001/auth/google on the server PC";
+      }
+    } catch {
+      box.className = "warn";
+      box.textContent = "● Couldn't check Gmail status";
+    }
+  }
+
+  // ---- Draft card ----
+  const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+  function renderRecipients(el, list) {
+    el.textContent = "";
+    if (!list || !list.length) { el.textContent = "—"; return; }
+    list.forEach((a, i) => {
+      const s = document.createElement("span");
+      if (!EMAIL_RE.test(a)) { s.className = "bad"; s.title = "Not a valid email address"; }
+      s.textContent = a + (i < list.length - 1 ? ", " : "");
+      el.appendChild(s);
+    });
+  }
+
+  function showDraft(draft, gmailSync) {
+    currentDraft = draft || null;
+    hideConfirm();
+    const box = $("draft");
+    updateEmpty();
+    if (!draft) { box.style.display = "none"; return; }
+    const list = v => Array.isArray(v) && v.length ? v.join(", ") : "—";
+    renderRecipients($("d-to"), draft.to);
+    renderRecipients($("d-cc"), draft.cc);
+    const bad = [...draft.to, ...draft.cc].filter(a => !EMAIL_RE.test(a));
+    const warn = $("d-warn");
+    warn.style.display = bad.length && draft.status !== "sent" ? "block" : "none";
+    warn.textContent = bad.length ? "⚠️ Not a valid email address: " + bad.join(", ") + ". Tap Edit to fix." : "";
+    closeEdit();
+    $("d-subject").textContent = draft.subject || "—";
+    $("d-body").textContent = draft.body || "";
+
+    const badge = $("d-badge");
+    const sent = draft.status === "sent";
+    badge.className = "badge " + (sent ? "sent" : draft.status === "approved_for_send" ? "sending" : "draft");
+    badge.textContent = sent ? "Sent ✓" : draft.status === "approved_for_send" ? "Sending…" : `Draft · rev ${draft.revisionCount}`;
+
+    const sync = $("d-sync");
+    if (draft.recoveryNote) { sync.className = "warn"; sync.textContent = "⚠️ " + draft.recoveryNote; }
+    else if (sent) { sync.className = "good"; sync.textContent = `Sent ${new Date(draft.sentAt).toLocaleString()}`; }
+    else if (gmailSync && !gmailSync.ok && !gmailSync.notConfigured) { sync.className = "warn"; sync.textContent = "⚠️ Gmail sync failed: " + gmailSync.error; }
+    else if (draft.gmailDraftId) { sync.className = "good"; sync.textContent = "✓ Synced to Gmail Drafts"; }
+    else { sync.className = ""; sync.textContent = "Local only (Gmail not connected)"; }
+
+    $("draftActions").style.display = sent ? "none" : "flex";
+    box.style.display = "block";
+    scrollDown();
+  }
+
+  // ---- Pending confirmation (e.g. delete a task) ----
+  let currentPending = null;
+  function showPending(p) {
+    currentPending = p || null;
+    $("pending").style.display = p ? "block" : "none";
+    if (p) {
+      $("pendingText").textContent = 'Delete the task "' + p.title + '"?';
+      scrollDown();
+    }
+  }
+  async function resolvePending(confirmIt) {
+    if (!currentPending) return;
+    const p = currentPending;
+    $("btnPendingYes").disabled = true;
+    try {
+      const url = confirmIt ? "/api/action/confirm" : "/api/action/cancel";
+      const body = confirmIt ? { sessionId, actionId: p.id, confirm: true } : { sessionId };
+      const res = await fetch(API + url, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) addMsg("Error", data.message || "HTTP " + res.status, true);
+      else { addMsg("Agent", (confirmIt ? "✅ " : "") + data.message); speak(data.message); }
+      if (!(res.status === 502)) showPending(null);
+    } catch (e) {
+      addMsg("Error", "Cannot reach server: " + e.message, true);
+    } finally { $("btnPendingYes").disabled = false; }
+  }
+  const YES_PENDING = /^\s*(yes|yeah|yep|confirm(ed)?|do it|go ahead|delete it|yes delete( it)?)\b[\s,.!]*(please)?[\s.!]*$/i;
+
+  function openEdit() {
+    if (!currentDraft || currentDraft.status === "sent") return;
+    $("e-to").value = currentDraft.to.join(", ");
+    $("e-cc").value = currentDraft.cc.join(", ");
+    $("e-subject").value = currentDraft.subject;
+    $("editBox").style.display = "block";
+    $("draftActions").style.display = "none";
+    $("e-to").focus();
+  }
+  function closeEdit() {
+    $("editBox").style.display = "none";
+    if (currentDraft && currentDraft.status !== "sent" && !confirmOpen()) $("draftActions").style.display = "flex";
+  }
+  const splitList = v => v.split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
+  async function saveEdit() {
+    if (!currentDraft) return;
+    $("btnEditSave").disabled = true;
+    try {
+      const res = await fetch(API + "/api/email/update", {
+        method: "POST", headers: headers(),
+        body: JSON.stringify({ sessionId, draftId: currentDraft.id, to: splitList($("e-to").value), cc: splitList($("e-cc").value), subject: $("e-subject").value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) { addMsg("Error", data.message || "Couldn't save the edit", true); return; }
+      showDraft(data.activeEmailDraft, data.gmailSync);
+      addMsg("Agent", "Saved your edit." + (data.warning ? " " + data.warning + "." : ""));
+    } catch (e) {
+      addMsg("Error", "Cannot reach server: " + e.message, true);
+    } finally { $("btnEditSave").disabled = false; }
+  }
+
+  function showConfirm() {
+    if (!currentDraft || currentDraft.status === "sent") return;
+    const recips = [...currentDraft.to, ...currentDraft.cc].join(", ");
+    $("confirmText").innerHTML = "";
+    const strong = document.createElement("b");
+    strong.textContent = `Send "${currentDraft.subject}"`;
+    $("confirmText").append(strong, document.createTextNode(` to ${recips}?`), document.createElement("br"),
+      Object.assign(document.createElement("small"), { textContent: 'Tap below or say "yes, send it".' }));
+    $("confirmBox").style.display = "block";
+    $("draftActions").style.display = "none";
+    scrollDown();
+  }
+  function hideConfirm() {
+    $("confirmBox").style.display = "none";
+    if (currentDraft && currentDraft.status !== "sent") $("draftActions").style.display = "flex";
+  }
+  const confirmOpen = () => $("confirmBox").style.display === "block";
+
+  async function approveSend() {
+    if (!currentDraft) return;
+    const d = currentDraft;
+    $("btnYes").disabled = true;
+    setStatus("Sending…");
+    try {
+      const res = await fetch(API + "/api/email/approve-send", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ sessionId, confirm: true, draftId: d.id, revisionCount: d.revisionCount }),
+      });
+      const data = await res.json().catch(() => ({}));
+      $("raw").textContent = JSON.stringify(data, null, 2);
+      if (!res.ok || !data.success) {
+        const msg = [data.message, data.details].filter(Boolean).join(" ") || `HTTP ${res.status}`;
+        addMsg("Error", msg, true);
+        setStatus("Not sent", true);
+        speak("Not sent. " + (data.message || ""));
+        if (data.activeEmailDraft) showDraft(data.activeEmailDraft); else hideConfirm();
+        return;
+      }
+      showDraft(data.activeEmailDraft);
+      addMsg("Agent", `✅ Email sent to ${d.to.join(", ")}.`);
+      speak("Email sent.");
+      setStatus("");
+    } catch (e) {
+      addMsg("Error", "Cannot reach server: " + e.message, true);
+      setStatus("Network error", true);
+      hideConfirm();
+    } finally {
+      $("btnYes").disabled = false;
+    }
+  }
+
+  // Voice confirmation: "yes, send it" sends (only while a draft is showing);
+  // plain "send it" opens the confirmation instead of sending.
+  const YES_SEND = /^\s*(yes|yeah|yep|confirm(ed)?)\b[\s,.!]*(please\s+)?(send|go ahead)(\s+(it|the email|now|it now))?[\s.!]*$/i;
+  const SEND_ONLY = /^\s*(please\s+)?send(\s+(it|the email|it now|now))?[\s.!]*$/i;
+  const CANCEL = /^\s*(no|cancel|stop|don'?t send|wait)\b/i;
+
+  function handleSendIntent(prompt) {
+    if (currentPending) {
+      if (YES_PENDING.test(prompt)) { addMsg("You", prompt); clearInput(); resolvePending(true); return true; }
+      if (CANCEL.test(prompt)) { addMsg("You", prompt); clearInput(); resolvePending(false); return true; }
+    }
+    const sendable = currentDraft && currentDraft.status === "draft";
+    if (!sendable) return false;
+    if (YES_SEND.test(prompt)) {
+      addMsg("You", prompt); clearInput();
+      if (!confirmOpen()) showConfirm();
+      approveSend();
+      return true;
+    }
+    if (SEND_ONLY.test(prompt)) {
+      addMsg("You", prompt); clearInput();
+      showConfirm();
+      speak(`Send to ${currentDraft.to.join(", ")}? Say yes, send it.`);
+      return true;
+    }
+    if (confirmOpen() && CANCEL.test(prompt)) {
+      addMsg("You", prompt); clearInput();
+      hideConfirm();
+      addMsg("Agent", "Okay, not sending.");
+      return true;
+    }
+    return false;
+  }
+
+  // ---- Agent turns ----
+  async function send(prompt) {
+    prompt = prompt.trim();
+    if (!prompt) return;
+    if (handleSendIntent(prompt)) return;
+    addMsg("You", prompt);
+    clearInput();
+    showTyping(true);
+    setStatus("");
+    $("send").disabled = true;
+    try {
+      const res = await fetch(API + "/api/agent/turn", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ sessionId, prompt }),
+      });
+      const data = await res.json().catch(() => ({}));
+      $("raw").textContent = JSON.stringify(data, null, 2);
+      showTyping(false);
+      if (!res.ok || data.success === false) {
+        addMsg("Error", data.details || data.message || `HTTP ${res.status}`, true);
+        setStatus("Request failed. Your message is back in the box to retry.", true);
+        text.value = prompt; autoGrow();
+        return;
+      }
+      addMsg("Agent", data.replyText || "(no reply)");
+      showDraft(data.activeEmailDraft, data.gmailSync);
+      showPending(data.pendingAction);
+      speak(data.replyText);
+    } catch (e) {
+      showTyping(false);
+      addMsg("Error", "Cannot reach server: " + e.message, true);
+      setStatus("Network error", true);
+      text.value = prompt; autoGrow();
+    } finally {
+      $("send").disabled = false;
+    }
+  }
+
+  function speak(t) {
+    if (!t || !("speechSynthesis" in window)) return;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(t));
+  }
+
+  function autoGrow() { text.style.height = "40px"; text.style.height = Math.min(text.scrollHeight, 140) + "px"; }
+  function clearInput() { text.value = ""; autoGrow(); }
+
+  // ---- Speech recognition ----
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false, finalText = "";
+
+  if (!SR) {
+    mic.disabled = true;
+    setStatus("Voice input isn't supported in this browser. Use Chrome, Edge or Safari, or type.", true);
+  } else if (!window.isSecureContext) {
+    setStatus("Mic needs HTTPS or localhost. Typing still works.", true);
+  }
+
+  function startListening() {
+    rec = new SR();
+    rec.lang = navigator.language || "en-US";
+    rec.interimResults = true;
+    rec.continuous = false;
+    finalText = "";
+    rec.onstart = () => { listening = true; mic.classList.add("listening"); mic.textContent = "■"; setStatus("Listening… tap ■ when done"); };
+    rec.onresult = ev => {
+      let interim = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+      }
+      text.value = (finalText + interim).trim();
+      autoGrow();
+    };
+    rec.onerror = ev => {
+      const notAllowed = !window.isSecureContext
+        ? "Mic blocked: page isn't HTTPS. Use localhost or the https tunnel URL."
+        : window.top !== window
+          ? "Mic blocked: page is inside an embedded preview. Open it in Chrome/Edge directly."
+          : "Mic permission denied. Allow the microphone for this site in the address bar, then reload.";
+      const map = { "not-allowed": notAllowed, "service-not-allowed": notAllowed, "no-speech": "Didn't hear anything. Try again.", "audio-capture": "No microphone found.", "network": "Speech service unreachable." };
+      setStatus(map[ev.error] || "Mic error: " + ev.error, true);
+    };
+    rec.onend = () => {
+      listening = false; mic.classList.remove("listening"); mic.textContent = "🎤";
+      if (text.value.trim()) { setStatus(""); send(text.value); }
+      else if (!statusEl.classList.contains("err")) setStatus("");
+    };
+    try { rec.start(); } catch (e) { setStatus("Could not start mic: " + e.message, true); }
+  }
+
+  mic.addEventListener("click", () => {
+    if (listening) rec.stop(); else { if ("speechSynthesis" in window) speechSynthesis.cancel(); startListening(); }
+  });
+  $("send").addEventListener("click", () => send(text.value));
+  text.addEventListener("input", autoGrow);
+  text.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text.value); } });
+  document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { text.value = c.dataset.prompt; autoGrow(); text.focus(); }));
+  $("btnRevise").addEventListener("click", () => {
+    text.placeholder = 'e.g. "make it shorter" or "move it to 5 PM"';
+    if (SR && window.isSecureContext && !listening) startListening(); else text.focus();
+  });
+  $("btnSend").addEventListener("click", showConfirm);
+  $("btnEdit").addEventListener("click", openEdit);
+  $("btnEditCancel").addEventListener("click", closeEdit);
+  $("btnEditSave").addEventListener("click", saveEdit);
+  $("btnYes").addEventListener("click", approveSend);
+  $("btnCancel").addEventListener("click", hideConfirm);
+  $("btnPendingYes").addEventListener("click", () => resolvePending(true));
+  $("btnPendingCancel").addEventListener("click", () => resolvePending(false));
+  $("newSession").addEventListener("click", () => {
+    sessionId = newId(); $("sid").textContent = sessionId;
+    $("msgs").innerHTML = ""; showDraft(null); showPending(null); $("raw").textContent = ""; clearInput();
+    text.placeholder = "Say or type a request…";
+    setStatus("New session started");
+  });
+
+  // After a reload or a server restart, bring back the draft card / pending confirmation for this session.
+  async function restoreSession() {
+    try {
+      const res = await fetch(API + "/api/session/state?sessionId=" + encodeURIComponent(sessionId), { headers: headers() });
+      if (!res.ok) return;
+      const s = await res.json();
+      if (s.activeEmailDraft) { showDraft(s.activeEmailDraft); addMsg("Agent", "Welcome back. I kept your draft."); }
+      if (s.pendingAction) showPending(s.pendingAction);
+    } catch { /* offline: nothing to restore */ }
+  }
+
+  checkGmail();
+  restoreSession();
+  updateEmpty();
+})();
+</script>
+</body>
+</html>
