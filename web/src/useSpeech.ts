@@ -18,6 +18,8 @@ const MAX_SILENT_RESTARTS = 3; // ~3 quiet cycles in a row (about 15-20 s) and w
 export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: string) => void) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [speaking, setSpeaking] = useState(false);
   const rec = useRef<Rec | null>(null);
   const wanted = useRef(false);
   const done = useRef("");
@@ -30,10 +32,22 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
   const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
   const supported = Boolean(SR);
 
+  // Echo guard, both directions: never speak while the mic is open (it would hear itself), and starting
+  // the mic silences any speech first. The full reply is always on screen, so a skipped utterance loses nothing.
   const speak = useCallback((text: string) => {
     if (!text || !("speechSynthesis" in window)) return;
+    if (wanted.current) return;
     speechSynthesis.cancel();
-    speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    const u = new SpeechSynthesisUtterance(text);
+    u.onstart = () => setSpeaking(true);
+    u.onend = () => setSpeaking(false);
+    u.onerror = () => setSpeaking(false);
+    speechSynthesis.speak(u);
+  }, []);
+
+  const stopSpeaking = useCallback(() => {
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    setSpeaking(false);
   }, []);
 
   const finish = useCallback(() => {
@@ -43,6 +57,7 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
     const text = done.current.trim();
     done.current = "";
     if (text) final.current(text);
+    else setNotice("I didn't catch anything. Tap 🎤 and try again, a little closer to the mic.");
   }, []);
 
   const begin = useCallback(() => {
@@ -65,7 +80,15 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
     };
     r.onerror = (e) => {
       if (e.error === "no-speech" || e.error === "aborted") return; // normal: onend decides what to do
-      setError(e.error === "not-allowed" ? "Microphone blocked. Allow it in the browser (needs HTTPS or localhost)." : `Mic error: ${e.error}`);
+      setError(
+        e.error === "not-allowed" || e.error === "service-not-allowed"
+          ? "Microphone blocked. Allow it in the browser's site settings (needs HTTPS or localhost)."
+          : e.error === "audio-capture"
+            ? "No microphone found. Check that one is connected and not used by another app."
+            : e.error === "network"
+              ? "Speech recognition couldn't reach its service. Check your connection, or type instead."
+              : `Mic error: ${e.error}`
+      );
       wanted.current = false;
     };
     r.onend = () => {
@@ -84,18 +107,26 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
     if (!SR) return;
     if (wanted.current) { // user tapped stop: end this recognition; onend then delivers the text
       wanted.current = false;
-      rec.current?.stop();
+      if (rec.current) rec.current.stop();
+      else finish(); // stopped before the mic had actually opened (waiting for speech to die away)
       return;
     }
-    if ("speechSynthesis" in window) speechSynthesis.cancel();
     done.current = "";
     silent.current = 0;
-    wanted.current = true;
+    wanted.current = true; // set first: from here on speak() stays quiet
     setError("");
+    setNotice("");
     setListening(true);
+    if ("speechSynthesis" in window) {
+      const wasSpeaking = speechSynthesis.speaking;
+      speechSynthesis.cancel();
+      setSpeaking(false);
+      // let the speaker's tail die away before the mic opens, or it is transcribed as the user's words
+      if (wasSpeaking) { setTimeout(() => { if (wanted.current) begin(); }, 350); return; }
+    }
     begin();
-  }, [SR, begin]);
+  }, [SR, begin, finish]);
 
   useEffect(() => () => { wanted.current = false; rec.current?.stop(); }, []);
-  return { supported, listening, error, toggle, speak };
+  return { supported, listening, speaking, error, notice, toggle, speak, stopSpeaking };
 }

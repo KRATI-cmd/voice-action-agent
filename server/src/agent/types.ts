@@ -27,9 +27,13 @@ export interface PendingAction {
   createdAt: string;
 }
 
+import type { JobSearchResult } from "../jobs/types.js";
+
 export interface AgentSession {
   sessionId: string;
   activeEmailDraft: EmailDraft | null;
   pendingAction: PendingAction | null;
+  /** The latest job search (read-only listings). */
+  jobSearch?: JobSearchResult | null;
   updatedAt: string;
 }

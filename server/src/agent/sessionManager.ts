@@ -6,6 +6,8 @@ import { withSessionLock } from "./sessionLock.js";
 import { invalidRecipients } from "./emailTools.js";
 import { googleTasksApi, type TasksApi } from "../services/tasksService.js";
 import type { AgentSession, EmailDraft, PendingAction } from "./types.js";
+import { criteriaStore } from "../jobs/criteriaStore.js";
+import type { JobCriteria, JobSearchResult } from "../jobs/types.js";
 
 /**
  * Where a session is in its lifecycle. Derived from the stored draft / pending action, so it can
@@ -36,8 +38,10 @@ export interface SessionState {
   activeDraft: EmailDraft | null;
   pendingAction: PendingAction | null;
   spokenResponse: string;
-  /** Naukri integration isn't built yet; reserved so the contract doesn't change when it is. */
-  naukriOutput: null;
+  /** The latest job search (read-only listings), or null. */
+  naukriOutput: JobSearchResult | null;
+  /** The saved search criteria, so the form always shows what the agent will use. */
+  jobCriteria: JobCriteria;
   /** Extra detail for the turn (tool results, Gmail sync) — informational. */
   toolResults?: unknown;
   gmailSync?: unknown;
@@ -54,7 +58,8 @@ export function sessionState(sessionId: string, spokenResponse = "", extra: Part
     activeDraft: session.activeEmailDraft,
     pendingAction: session.pendingAction,
     spokenResponse,
-    naukriOutput: null,
+    naukriOutput: session.jobSearch ?? null,
+    jobCriteria: criteriaStore.get(),
     ...extra,
   };
 }
@@ -108,9 +113,18 @@ export async function handleTurn(sessionId: string, prompt: string, deps: Manage
   // 2) Send intents operate on the current draft and never reach the model.
   const draft = sessionStore.getActiveEmailDraft(sessionId);
   if (draft && draft.status === "draft") {
-    if (YES_SEND.test(text)) return sendDraft(sessionId, reviewKey(draft), deps);
+    // "yes, send it" only sends once the approval card is open. Said any earlier (or picked up from
+    // background speech or the speaker), it just opens the card, so no single utterance can send mail.
+    if (YES_SEND.test(text)) {
+      return draft.awaitingSendApproval ? sendDraft(sessionId, reviewKey(draft), deps) : requestSendApproval(sessionId, draft.id, draft.revisionCount);
+    }
     if (SEND_ONLY.test(text)) return requestSendApproval(sessionId, draft.id, draft.revisionCount);
     if (draft.awaitingSendApproval && CANCEL.test(text)) return cancelSendApproval(sessionId);
+  }
+
+  // A send phrase after the email is already out is answered here, never by the model.
+  if (draft?.status === "sent" && (YES_SEND.test(text) || SEND_ONLY.test(text))) {
+    return fail(409, sessionId, "That email was already sent. Say \"new email\" to start another.", "already_sent");
   }
 
   // 3) Anything else: the model. Revising the draft clears a pending approval (see executeReviseEmail).

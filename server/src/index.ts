@@ -9,6 +9,10 @@ import crypto from "node:crypto";
 import { runAgentTurn, syncActiveDraftToGmail } from "./agent/router.js";
 import { executeReviseEmail, invalidRecipients, isValidEmail } from "./agent/emailTools.js";
 import { contactStore } from "./agent/contacts.js";
+import { criteriaStore } from "./jobs/criteriaStore.js";
+import { criteriaPatchSchema, JobSiteError } from "./jobs/types.js";
+import { sites } from "./jobs/jobService.js";
+import { runJobSearch, runCheckApply, runCheckAll } from "./agent/jobActions.js";
 import { approveAndSend } from "./agent/approvalGuard.js";
 import { withSessionLock } from "./agent/sessionLock.js";
 import { friendlyError } from "./agent/userErrors.js";
@@ -311,6 +315,89 @@ app.post("/api/contacts", (req, res) => {
 app.delete("/api/contacts/:id", (req, res) => {
   const removed = contactStore.remove(req.params.id);
   res.status(removed ? 200 : 404).json({ success: removed, contacts: contactStore.list() });
+});
+
+// ---- Jobs (read-only): criteria, site sign-in, search ----
+
+const jobErrorStatus: Record<JobSiteError["code"], number> = {
+  busy: 409, not_logged_in: 409, blocked: 503, timeout: 504, unexpected_page: 502, not_enabled: 501,
+};
+
+app.get("/api/jobs/criteria", (_req, res) => {
+  res.json({ success: true, criteria: criteriaStore.get() });
+});
+
+app.put("/api/jobs/criteria", (req, res) => {
+  const parsed = criteriaPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: "Invalid criteria", issues: parsed.error.flatten().fieldErrors });
+    return;
+  }
+  res.json({ success: true, criteria: criteriaStore.update(parsed.data) });
+});
+
+app.get("/api/jobs/status", async (req, res) => {
+  const naukri = await sites.naukri!.status();
+  res.json({ success: true, naukri, canConnectHere: isDirectLocal(req) });
+});
+
+// Opens a real Chrome window on THIS PC for the user to sign in. Only from the PC itself, like /auth/google.
+app.post("/api/jobs/naukri/login", (req, res) => {
+  if (!isDirectLocal(req)) {
+    res.status(403).json({ success: false, message: "Connect Naukri from the server PC: the sign-in window opens there." });
+    return;
+  }
+  sites.naukri!.login().then(
+    () => log.info("naukri_connected"),
+    (error) => log.warn("naukri_login_failed", { error })
+  );
+  res.status(202).json({ success: true, message: "A Chrome window is opening on the PC. Sign in to Naukri there." });
+});
+
+const jobsError = (res: express.Response, sessionId: string, error: unknown) => {
+  if (error instanceof JobSiteError) {
+    res.status(jobErrorStatus[error.code]).json(sessionState(sessionId, error.message, { success: false, code: error.code }));
+    return;
+  }
+  log.error("jobs_failed", { sessionId, error });
+  res.status(500).json(sessionState(sessionId, friendlyError(error).message, { success: false, code: "error" }));
+};
+
+app.post("/api/session/:id/jobs/search", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  if (!id.success) { res.status(400).json({ success: false, message: "Invalid session id" }); return; }
+  try {
+    const { message } = await withSessionLock(id.data, () => runJobSearch(id.data, "naukri", undefined, { autoCheck: true }));
+    res.json(sessionState(id.data, message));
+  } catch (error) {
+    jobsError(res, id.data, error);
+  }
+});
+
+app.post("/api/session/:id/jobs/check-all", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  if (!id.success) { res.status(400).json({ success: false, message: "Invalid session id" }); return; }
+  try {
+    const { checked, remaining } = await withSessionLock(id.data, () => runCheckAll(id.data));
+    const msg = checked === 0 ? "All jobs in the list are already checked." : `Checked ${checked} job${checked === 1 ? "" : "s"}.${remaining ? ` ${remaining} still unchecked: tap Check all again.` : ""}`;
+    res.json(sessionState(id.data, msg));
+  } catch (error) {
+    jobsError(res, id.data, error);
+  }
+});
+
+app.post("/api/session/:id/jobs/check-apply", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  const body = z.object({ jobId: z.string().min(1) }).safeParse(req.body);
+  if (!id.success || !body.success) { res.status(400).json({ success: false, message: "Invalid request" }); return; }
+  try {
+    const updated = await withSessionLock(id.data, () => runCheckApply(id.data, body.data.jobId));
+    if (!updated) { res.status(404).json(sessionState(id.data, "That job isn't in the current list.", { success: false, code: "no_such_job" })); return; }
+    const label = updated.applyType === "direct" ? "has Naukri's own Apply button" : updated.applyType === "company_site" ? "sends you to the company's website" : "has no Apply button I could identify";
+    res.json(sessionState(id.data, `${updated.title} at ${updated.company} ${label}.`));
+  } catch (error) {
+    jobsError(res, id.data, error);
+  }
 });
 
 // ---- Session endpoints (Day 6): every response carries { sessionId, phase, activeDraft, spokenResponse, ... } ----

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 import type { EmailDraft, Phase, SessionState } from "./types";
 
+const NO_CRITERIA = { keywords: "", location: "", experienceYears: null, minSalaryLakhs: null, postedWithinDays: null, hideApplied: true };
+
 // A stand-in server that follows the real contract: it owns the state, the UI only renders what it returns.
 function fakeServer() {
   let draft: EmailDraft | null = null;
@@ -12,7 +14,7 @@ function fakeServer() {
   const phase = (): Phase => (!draft ? "idle" : sent ? "sent" : awaiting ? "awaiting_send_approval" : "drafting");
   const snap = (spoken = ""): SessionState => ({
     success: true, sessionId: "s1", phase: phase(), activeDraft: draft && { ...draft, status: sent ? "sent" : "draft" },
-    pendingAction: null, spokenResponse: spoken, naukriOutput: null,
+    pendingAction: null, spokenResponse: spoken, naukriOutput: null, jobCriteria: NO_CRITERIA,
   });
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
@@ -52,12 +54,13 @@ describe("App <-> session state", () => {
     expect(screen.getByRole("button", { name: "Confirm Send" })).toBeInTheDocument();
 
     // Cancel button returns to drafting; nothing sent
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText("Email body preview")).toHaveTextContent("Leave tomorrow."); // the card shows the body to approve
+    await user.click(screen.getByRole("button", { name: "Keep Editing" }));
     await waitFor(() => expect(badge()).toHaveTextContent("Drafting"));
     expect(calls.some((c) => c.includes('"decision":"approve"'))).toBe(false);
 
     // Send… button path -> approval card -> Confirm Send, with the reviewed version attached and confirm:true
-    await user.click(screen.getByRole("button", { name: "Send…" }));
+    await user.click(screen.getByRole("button", { name: "Review & Send" }));
     await waitFor(() => expect(badge()).toHaveTextContent("Awaiting approval"));
     await user.click(screen.getByRole("button", { name: "Confirm Send" }));
     await waitFor(() => expect(badge()).toHaveTextContent("Sent"));
@@ -70,7 +73,7 @@ describe("App <-> session state", () => {
 
   it("restores the approval card after a reload", async () => {
     const state: SessionState = {
-      success: true, sessionId: "s2", phase: "awaiting_send_approval", pendingAction: null, spokenResponse: "", naukriOutput: null,
+      success: true, sessionId: "s2", phase: "awaiting_send_approval", pendingAction: null, spokenResponse: "", naukriOutput: null, jobCriteria: NO_CRITERIA,
       activeDraft: { id: "d9", to: ["a@b.co"], cc: [], subject: "Hi", body: "Body", status: "draft", revisionCount: 2 },
     };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(state))));
@@ -81,7 +84,8 @@ describe("App <-> session state", () => {
 
   it("shows the server's message and re-syncs when a request fails", async () => {
     let n = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/jobs")) return new Response("{}");
       n++;
       if (n === 1) return new Response(JSON.stringify({ success: true, sessionId: "s3", phase: "idle", activeDraft: null, pendingAction: null, spokenResponse: "", naukriOutput: null }));
       if (n === 2) return new Response(JSON.stringify({ success: false, message: "Server is busy" }), { status: 503 });
@@ -91,7 +95,7 @@ describe("App <-> session state", () => {
     render(<App sessionId="s3" speakReplies={false} />);
     await waitFor(() => expect(n).toBe(1));
     await user.type(screen.getByPlaceholderText(/type or tap/i), "hello{enter}");
-    expect(await screen.findByText(/Server is busy/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Server is busy/)).length).toBeGreaterThan(0); // in the log and the latest-reply banner
     await waitFor(() => expect(n).toBe(3)); // resynced
   });
 });

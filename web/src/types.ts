@@ -26,6 +26,48 @@ export interface PendingAction {
   title: string;
 }
 
+export interface JobCriteria {
+  keywords: string;
+  location: string;
+  experienceYears: number | null;
+  minSalaryLakhs: number | null;
+  postedWithinDays: number | null;
+  hideApplied: boolean;
+}
+
+export type ApplyType = "direct" | "company_site" | "unknown";
+
+export interface JobListing {
+  id: string;
+  site: "naukri" | "linkedin";
+  title: string;
+  company: string;
+  location: string;
+  experience: string;
+  salary: string;
+  url: string;
+  applyType: ApplyType;
+  postedAt?: string;
+  snippet?: string;
+  alreadyApplied?: boolean;
+  checked?: boolean;
+}
+
+export interface JobSearchResult {
+  site: "naukri" | "linkedin";
+  criteria: JobCriteria;
+  searchedAt: string;
+  jobs: JobListing[];
+  filteredBySalary: number;
+  filteredByExperience?: number;
+  filteredByAge?: number;
+  filteredApplied?: number;
+  signedIn?: boolean;
+  checking?: boolean;
+  checkError?: string;
+  note?: string;
+}
+
 export interface SessionState {
   success: boolean;
   sessionId: string;
@@ -33,6 +75,7 @@ export interface SessionState {
   activeDraft: EmailDraft | null;
   pendingAction: PendingAction | null;
   spokenResponse: string;
-  naukriOutput: unknown | null;
+  naukriOutput: JobSearchResult | null;
+  jobCriteria: JobCriteria;
   code?: string;
 }

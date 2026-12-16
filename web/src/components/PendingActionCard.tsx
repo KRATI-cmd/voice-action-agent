@@ -4,7 +4,7 @@ export function PendingActionCard({ action, busy, onResolve }: { action: Pending
   return (
     <section className="card approval" role="alertdialog" aria-label="Confirm action">
       <strong>Delete the task “{action.title}”?</strong>
-      <div className="row">
+      <div className="row actions">
         <button onClick={() => onResolve(false)} disabled={busy}>Cancel</button>
         <button className="primary" onClick={() => onResolve(true)} disabled={busy}>Yes, delete</button>
       </div>

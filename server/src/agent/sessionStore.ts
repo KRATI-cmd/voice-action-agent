@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AgentSession, EmailDraft, PendingAction } from "./types.js";
+import type { JobSearchResult } from "../jobs/types.js";
 import { log } from "../logger.js";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -54,6 +55,17 @@ export class SessionStore {
     return this.getOrCreate(sessionId).pendingAction;
   }
 
+  getJobSearch(sessionId: string): JobSearchResult | null {
+    return this.getOrCreate(sessionId).jobSearch ?? null;
+  }
+
+  setJobSearch(sessionId: string, result: JobSearchResult | null): void {
+    const session = this.getOrCreate(sessionId);
+    session.jobSearch = result;
+    session.updatedAt = new Date().toISOString();
+    this.persist();
+  }
+
   setPendingAction(sessionId: string, action: PendingAction | null): void {
     const session = this.getOrCreate(sessionId);
     session.pendingAction = action;
@@ -76,6 +88,7 @@ export class SessionStore {
           sessionId: s.sessionId,
           activeEmailDraft: draft,
           pendingAction: s.pendingAction ?? null,
+          jobSearch: s.jobSearch ?? null,
           updatedAt: s.updatedAt,
         });
         restored++;

@@ -55,7 +55,7 @@ export function DraftPreview({ draft, onSave, busy }: Props) {
       <pre className="body">{draft.body}</pre>
       <div className="row between">
         <small className="muted">
-          Revision {draft.revisionCount}
+          Draft {draft.id} · revision {draft.revisionCount}
           {draft.gmailDraftId ? " · saved in Gmail Drafts" : ""}
         </small>
         {onSave && <button onClick={start} disabled={busy}>✎ Edit</button>}

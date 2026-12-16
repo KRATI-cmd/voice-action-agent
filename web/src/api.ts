@@ -27,6 +27,9 @@ export const api = {
   turn: (id: string, prompt: string) => call(`/api/session/${enc(id)}/turn`, "POST", { prompt }),
   edit: (id: string, draftId: string, fields: { to: string[]; cc: string[]; subject: string; body: string }) =>
     call(`/api/session/${enc(id)}/edit`, "POST", { draftId, ...fields }),
+  jobSearch: (id: string) => call(`/api/session/${enc(id)}/jobs/search`, "POST", {}),
+  checkAll: (id: string) => call(`/api/session/${enc(id)}/jobs/check-all`, "POST", {}),
+  checkApply: (id: string, jobId: string) => call(`/api/session/${enc(id)}/jobs/check-apply`, "POST", { jobId }),
   requestSend: (id: string, draftId: string, revisionCount: number) =>
     call(`/api/session/${enc(id)}/request-send`, "POST", { draftId, revisionCount }),
   approveSend: (id: string, draftId: string, revisionCount: number) =>
@@ -58,4 +61,28 @@ export const contactsApi = {
   list: () => contactsCall("GET"),
   add: (c: { name: string; email: string; aliases: string[] }) => contactsCall("POST", "", c),
   remove: (id: string) => contactsCall("DELETE", `/${encodeURIComponent(id)}`),
+};
+
+// ---- Jobs ----
+export interface NaukriStatus { loggedIn: boolean; loginInProgress: boolean }
+
+async function jobsCall<T>(method: "GET" | "PUT" | "POST", path: string, body?: unknown): Promise<T> {
+  const key = localStorage.getItem("accessKey");
+  const res = await fetch("/api/jobs" + path, {
+    method,
+    headers: { "content-type": "application/json", ...(key ? { "x-access-key": key } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => null)) as (T & { success?: boolean; message?: string; issues?: Record<string, string[]> }) | null;
+  if (!res.ok || !data) {
+    const issue = data?.issues && Object.values(data.issues).flat()[0];
+    throw new Error(issue ?? data?.message ?? `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const jobsApi = {
+  status: () => jobsCall<{ naukri: NaukriStatus; canConnectHere: boolean }>("GET", "/status"),
+  connectNaukri: () => jobsCall<{ message: string }>("POST", "/naukri/login", {}),
+  saveCriteria: (c: Partial<import("./types").JobCriteria>) => jobsCall<{ criteria: import("./types").JobCriteria }>("PUT", "/criteria", c),
 };
