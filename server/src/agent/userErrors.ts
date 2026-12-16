@@ -1,8 +1,10 @@
 // Turns any error into one short, safe sentence for the user (and for text-to-speech).
 // Raw errors, JSON bodies and stack traces go to the server log only.
 
+import { isNetworkError } from "./networkError.js";
+
 export interface FriendlyError {
-  code: "busy" | "timeout" | "gmail_setup" | "auth_expired" | "not_understood" | "unavailable" | "unknown";
+  code: "busy" | "timeout" | "gmail_setup" | "auth_expired" | "not_understood" | "unavailable" | "network" | "unknown";
   message: string;
 }
 
@@ -17,6 +19,9 @@ export function friendlyError(error: unknown): FriendlyError {
   }
   if (e?.name === "ZodError" || e?.issues) {
     return { code: "not_understood", message: "I didn't catch all of that. Could you say it again?" };
+  }
+  if (isNetworkError(error)) {
+    return { code: "network", message: "I couldn't reach the service. Check your internet connection and try again. Your draft is safe." };
   }
   if (/timed out/i.test(text)) {
     return { code: "timeout", message: "That took too long. Please try again in a moment. Your draft is safe." };

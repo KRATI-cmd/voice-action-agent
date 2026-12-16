@@ -28,6 +28,7 @@ export interface PendingAction {
 }
 
 import type { JobSearchResult } from "../jobs/types.js";
+import type { JobPrep } from "./actionSchemas.js";
 
 export interface AgentSession {
   sessionId: string;
@@ -35,5 +36,7 @@ export interface AgentSession {
   pendingAction: PendingAction | null;
   /** The latest job search (read-only listings). */
   jobSearch?: JobSearchResult | null;
+  /** The latest application-prep checklist (advice only; nothing was applied). */
+  jobPrep?: JobPrep | null;
   updatedAt: string;
 }

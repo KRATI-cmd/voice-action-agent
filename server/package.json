@@ -9,7 +9,8 @@
     "smoke:gmail": "tsx scripts/smoke-gmail.mts",
     "smoke:tasks": "tsx scripts/smoke-tasks.mts",
     "e2e:session": "tsx scripts/e2e-session.mts",
-    "smoke:naukri": "tsx scripts/smoke-naukri.mts"
+    "smoke:naukri": "tsx scripts/smoke-naukri.mts",
+    "smoke:live": "tsx scripts/live-smoke.mts"
   },
   "keywords": [],
   "author": "",

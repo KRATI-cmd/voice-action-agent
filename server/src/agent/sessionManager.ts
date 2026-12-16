@@ -8,6 +8,7 @@ import { googleTasksApi, type TasksApi } from "../services/tasksService.js";
 import type { AgentSession, EmailDraft, PendingAction } from "./types.js";
 import { criteriaStore } from "../jobs/criteriaStore.js";
 import type { JobCriteria, JobSearchResult } from "../jobs/types.js";
+import type { JobPrep } from "./actionSchemas.js";
 
 /**
  * Where a session is in its lifecycle. Derived from the stored draft / pending action, so it can
@@ -40,6 +41,8 @@ export interface SessionState {
   spokenResponse: string;
   /** The latest job search (read-only listings), or null. */
   naukriOutput: JobSearchResult | null;
+  /** The latest application checklist, or null. */
+  jobPrep: JobPrep | null;
   /** The saved search criteria, so the form always shows what the agent will use. */
   jobCriteria: JobCriteria;
   /** Extra detail for the turn (tool results, Gmail sync) — informational. */
@@ -59,6 +62,7 @@ export function sessionState(sessionId: string, spokenResponse = "", extra: Part
     pendingAction: session.pendingAction,
     spokenResponse,
     naukriOutput: session.jobSearch ?? null,
+    jobPrep: session.jobPrep ?? null,
     jobCriteria: criteriaStore.get(),
     ...extra,
   };
@@ -67,8 +71,11 @@ export function sessionState(sessionId: string, spokenResponse = "", extra: Part
 // Spoken intents handled here (not by the model) so "send" can never be reinterpreted or hallucinated.
 const YES_SEND = /^\s*(yes|yeah|yep|confirm(ed)?)\b[\s,.!]*(please\s+)?(send|go ahead)(\s+(it|the email|now|it now))?[\s.!]*$/i;
 const SEND_ONLY = /^\s*(please\s+)?send(\s+(it|the email|it now|now))?[\s.!]*$/i;
-const YES_PENDING = /^\s*(yes|yeah|yep|confirm(ed)?|do it|go ahead|delete it|yes delete( it)?)\b[\s,.!]*(please)?[\s.!]*$/i;
-const CANCEL = /^\s*(no|cancel|stop|don'?t send|wait)\b/i;
+const YES_WORD = "yes|yeah|yep|yup|sure|ok|okay|confirm(?:ed)?|do it|go ahead|delete it|remove it";
+const YES_PENDING = new RegExp(`^\\s*(?:${YES_WORD})(?:[\\s,.!]+(?:${YES_WORD}|please|that))*[\\s.!]*$`, "i");
+// Only a bare "no" / "cancel" counts. "No wait, delete milk instead" is a correction and must reach the model.
+const NO_WORD = "no|nope|cancel|stop|wait|never ?mind|don'?t(?: (?:send|delete|do) (?:it|that))?";
+const CANCEL = new RegExp(`^\\s*(?:${NO_WORD})(?:[\\s,.!]+(?:${NO_WORD}|please|thanks|thank you|it|that))*[\\s.!]*$`, "i");
 
 export interface ManagerDeps {
   sender: ApproveOptions;

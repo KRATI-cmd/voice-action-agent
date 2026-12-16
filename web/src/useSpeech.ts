@@ -1,3 +1,4 @@
+import { micDelay, shouldDropAsEcho } from "./echoGuard";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 // Web Speech API (Chrome/Edge/Android Chrome). The mic needs HTTPS or localhost.
@@ -24,6 +25,8 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
   const wanted = useRef(false);
   const done = useRef("");
   const silent = useRef(0);
+  const lastSpoken = useRef("");
+  const speechEndedAt = useRef<number | null>(null);
   const final = useRef(onFinal);
   const partial = useRef(onPartial);
   final.current = onFinal;
@@ -39,14 +42,16 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
     if (wanted.current) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
+    lastSpoken.current = text;
     u.onstart = () => setSpeaking(true);
-    u.onend = () => setSpeaking(false);
-    u.onerror = () => setSpeaking(false);
+    u.onend = () => { speechEndedAt.current = Date.now(); setSpeaking(false); };
+    u.onerror = () => { speechEndedAt.current = Date.now(); setSpeaking(false); };
     speechSynthesis.speak(u);
   }, []);
 
   const stopSpeaking = useCallback(() => {
     if ("speechSynthesis" in window) speechSynthesis.cancel();
+    speechEndedAt.current = Date.now();
     setSpeaking(false);
   }, []);
 
@@ -56,7 +61,9 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
     setListening(false);
     const text = done.current.trim();
     done.current = "";
-    if (text) final.current(text);
+    if (text && shouldDropAsEcho(text, lastSpoken.current, speechEndedAt.current, Date.now())) {
+      setNotice("That sounded like my own voice, so I ignored it. Tap 🎤 and speak once I've finished.");
+    } else if (text) final.current(text);
     else setNotice("I didn't catch anything. Tap 🎤 and try again, a little closer to the mic.");
   }, []);
 
@@ -117,13 +124,12 @@ export function useSpeech(onFinal: (text: string) => void, onPartial?: (text: st
     setError("");
     setNotice("");
     setListening(true);
-    if ("speechSynthesis" in window) {
-      const wasSpeaking = speechSynthesis.speaking;
-      speechSynthesis.cancel();
-      setSpeaking(false);
-      // let the speaker's tail die away before the mic opens, or it is transcribed as the user's words
-      if (wasSpeaking) { setTimeout(() => { if (wanted.current) begin(); }, 350); return; }
-    }
+    // Barge-in: tapping the mic while the agent talks cuts it off. Either way, wait out the speaker's tail
+    // before the mic opens, or the end of the reply is transcribed as the user's words.
+    const wasSpeaking = "speechSynthesis" in window && speechSynthesis.speaking;
+    if (wasSpeaking) { speechSynthesis.cancel(); speechEndedAt.current = Date.now(); setSpeaking(false); }
+    const delay = micDelay(speechEndedAt.current, Date.now(), wasSpeaking);
+    if (delay > 0) { setTimeout(() => { if (wanted.current) begin(); }, delay); return; }
     begin();
   }, [SR, begin, finish]);
 

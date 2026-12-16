@@ -68,6 +68,17 @@ export interface JobSearchResult {
   note?: string;
 }
 
+export interface JobPrep {
+  jobId: string;
+  title: string;
+  company: string;
+  url: string;
+  applyType: ApplyType;
+  alreadyApplied: boolean;
+  checklist: string[];
+  createdAt: string;
+}
+
 export interface SessionState {
   success: boolean;
   sessionId: string;
@@ -76,6 +87,7 @@ export interface SessionState {
   pendingAction: PendingAction | null;
   spokenResponse: string;
   naukriOutput: JobSearchResult | null;
+  jobPrep?: JobPrep | null;
   jobCriteria: JobCriteria;
   code?: string;
 }

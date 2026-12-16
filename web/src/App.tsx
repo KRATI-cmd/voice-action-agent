@@ -7,6 +7,7 @@ import { DraftPreview } from "./components/DraftPreview";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { PendingActionCard } from "./components/PendingActionCard";
 import { Contacts } from "./components/Contacts";
+import { JobPrepCard } from "./components/JobPrepCard";
 import { JobsPanel } from "./components/JobsPanel";
 import { jobsApi } from "./api";
 import { toSpeech } from "./toSpeech";
@@ -84,6 +85,13 @@ export function App({ sessionId = getSessionId(), speakReplies: speakAllowed = t
 
   const { supported, listening, speaking, error, notice, toggle, speak, stopSpeaking } = useSpeech(onHeard, (live) => setText(live));
 
+  // Barge-in from the keyboard: Escape cuts the agent off mid-sentence.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") stopSpeaking(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [stopSpeaking]);
+
   const stateRef = useRef(state);
   stateRef.current = state;
   const micProblem = !supported
@@ -153,6 +161,8 @@ export function App({ sessionId = getSessionId(), speakReplies: speakAllowed = t
       {phase === "awaiting_action_confirmation" && state?.pendingAction && (
         <PendingActionCard action={state.pendingAction} busy={busy} onResolve={(ok) => run(null, () => api.resolveAction(sessionId, state.pendingAction!.id, ok))} />
       )}
+
+      {state?.jobPrep && <JobPrepCard prep={state.jobPrep} />}
 
       <details className="settings">
         <summary>⚙ Settings</summary>

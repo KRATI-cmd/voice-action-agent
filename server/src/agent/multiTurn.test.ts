@@ -187,7 +187,7 @@ describe("task actions through the router", () => {
     generateContent.mockResolvedValueOnce(call("delete_task", { title: "dentist" }));
     const ask = await runAgentTurn(s, "delete the dentist task", api);
     expect(ask.pendingAction?.title).toBe("Dentist appointment");
-    expect(ask.replyText).toMatch(/Confirm/);
+    expect(ask.replyText).toMatch(/confirm/i);
     expect(api.remove).not.toHaveBeenCalled();
 
     // changes mind

@@ -85,7 +85,7 @@ if (env.APP_ACCESS_KEY) {
 
 const turnRequestSchema = z.object({
   sessionId: z.string().min(1).default("default-session"),
-  prompt: z.string().min(1, "prompt is required"),
+  prompt: z.string().trim().min(1, "prompt is required").max(4000, "prompt is too long"),
 });
 
 // Serve the web client (../client relative to the server folder) at /
@@ -132,7 +132,7 @@ app.post("/api/agent/turn", async (req, res) => {
     // Raw error (with stack) goes to the log; the user gets one short, safe sentence.
     log.error("turn_failed", { sessionId: parsed.data.sessionId, error });
     const friendly = friendlyError(error);
-    res.status(friendly.code === "busy" || friendly.code === "timeout" ? 503 : 500).json({
+    res.status(friendly.code === "busy" || friendly.code === "timeout" || friendly.code === "network" ? 503 : 500).json({
       success: false,
       code: friendly.code,
       message: friendly.message,
@@ -413,7 +413,7 @@ app.get("/api/session/:id", (req, res) => {
 
 app.post("/api/session/:id/turn", async (req, res) => {
   const id = sessionIdParam.safeParse(req.params.id);
-  const body = z.object({ prompt: z.string().min(1, "prompt is required") }).safeParse(req.body);
+  const body = z.object({ prompt: z.string().trim().min(1, "prompt is required").max(4000, "prompt is too long") }).safeParse(req.body);
   if (!id.success || !body.success) {
     res.status(400).json({ success: false, message: "Invalid request", issues: body.success ? undefined : body.error.flatten().fieldErrors });
     return;
@@ -425,7 +425,7 @@ app.post("/api/session/:id/turn", async (req, res) => {
     log.error("turn_failed", { sessionId: id.data, error });
     const friendly = friendlyError(error);
     res
-      .status(friendly.code === "busy" || friendly.code === "timeout" ? 503 : 500)
+      .status(friendly.code === "busy" || friendly.code === "timeout" || friendly.code === "network" ? 503 : 500)
       .json(sessionState(id.data, friendly.message, { success: false, code: friendly.code }));
   }
 });

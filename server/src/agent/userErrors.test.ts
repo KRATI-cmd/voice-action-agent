@@ -12,7 +12,7 @@ describe("friendlyError: short, safe, no internals", () => {
     [new Error("timed out after 15000ms (no response)"), "timeout"],
     [new ZodError([]), "not_understood"],
     [{ status: 403, message: "forbidden" }, "unavailable"],
-    [new Error("ECONNRESET at Socket.onerror (node:net:123)"), "unknown"],
+    [new Error("boom at Socket.onerror (node:net:123)"), "unknown"],
   ])("%#", (error, code) => {
     const f = friendlyError(error);
     expect(f.code).toBe(code);

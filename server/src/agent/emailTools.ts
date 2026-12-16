@@ -33,14 +33,14 @@ export const invalidRecipients = (d: { to: string[]; cc: string[] }) =>
 
 const addressList = z.array(z.string().min(1).transform(normalizeAddress));
 
-export const draftEmailSchema = z.object({
+export const draftEmailSchema = z.strictObject({
   to: addressList.min(1, "At least one recipient is required"),
   cc: addressList.default([]),
   subject: z.string().min(1, "Subject is required"),
   body: z.string().min(1, "Body is required").transform(normalizeBody),
 });
 
-export const reviseEmailSchema = z.object({
+export const reviseEmailSchema = z.strictObject({
   to: addressList.optional(),
   cc: addressList.optional(),
   subject: z.string().min(1).optional(),

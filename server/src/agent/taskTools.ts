@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import { Type, type FunctionDeclaration } from "@google/genai";
 import { sessionStore } from "./sessionStore.js";
 import type { PendingAction } from "./types.js";
 import type { TaskItem, TasksApi } from "../services/tasksService.js";
+import { reminderArgs, taskTitleArgs } from "./actionSchemas.js";
 
 // Confirmation policy
 //   create_task, list_tasks : run immediately (create is trivial to undo; list is read-only)
@@ -21,7 +21,8 @@ export const createTaskDeclaration: FunctionDeclaration = {
     properties: {
       title: { type: Type.STRING, description: "Short task title, e.g. 'Call the bank'." },
       notes: { type: Type.STRING, description: "Optional extra details." },
-      due: { type: Type.STRING, description: "Optional due DATE as YYYY-MM-DD (resolve 'tomorrow', 'Friday' using today's date). Google Tasks keeps the date only, so put any time of day in the title or notes." },
+      due: { type: Type.STRING, description: "Optional due DATE as YYYY-MM-DD (resolve 'tomorrow', 'Friday' using today's date)." },
+      time: { type: Type.STRING, description: "Optional time of day as 24-hour HH:MM, e.g. 15:30. Google Tasks keeps the date only, so this is stored in the notes." },
     },
     required: ["title"],
   },
@@ -92,13 +93,6 @@ export interface TaskToolResult {
   pendingAction?: PendingAction;
 }
 
-const createArgs = z.object({
-  title: z.string().trim().min(1),
-  notes: z.string().trim().optional(),
-  due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "due must be YYYY-MM-DD").optional(),
-});
-const titleArgs = z.object({ title: z.string().trim().min(1) });
-
 const fail = (message: string): TaskToolResult => ({ ok: false, message, error: message });
 
 async function resolveOrExplain(query: string, api: TasksApi, verb: string): Promise<{ task: TaskItem } | { failure: TaskToolResult }> {
@@ -115,10 +109,12 @@ export async function executeTaskTool(sessionId: string, name: string, rawArgs: 
   try {
     switch (name) {
       case "create_task": {
-        const parsed = createArgs.safeParse(rawArgs);
+        const parsed = reminderArgs.safeParse(rawArgs);
         if (!parsed.success) return fail("I need a title for the task" + (rawArgs && (rawArgs as any).due ? " and a valid date." : "."));
-        const task = await api.create(parsed.data);
-        return { ok: true, task, message: `Added task: ${describe(task)}.` };
+        const { time, ...rest } = parsed.data;
+        const notes = time ? [rest.notes, `Time: ${time}`].filter(Boolean).join("\n") : rest.notes;
+        const task = await api.create({ ...rest, ...(notes ? { notes } : {}) });
+        return { ok: true, task, message: `Added task: ${describe(task)}${time ? ` at ${time}` : ""}.` };
       }
       case "list_tasks": {
         const tasks = await api.listOpen(20);
@@ -129,7 +125,7 @@ export async function executeTaskTool(sessionId: string, name: string, rawArgs: 
         };
       }
       case "complete_task": {
-        const parsed = titleArgs.safeParse(rawArgs);
+        const parsed = taskTitleArgs.safeParse(rawArgs);
         if (!parsed.success) return fail("Which task did you finish?");
         const found = await resolveOrExplain(parsed.data.title, api, "mark as done");
         if ("failure" in found) return found.failure;
@@ -137,7 +133,7 @@ export async function executeTaskTool(sessionId: string, name: string, rawArgs: 
         return { ok: true, task: found.task, message: `Marked done: ${found.task.title}.` };
       }
       case "delete_task": {
-        const parsed = titleArgs.safeParse(rawArgs);
+        const parsed = taskTitleArgs.safeParse(rawArgs);
         if (!parsed.success) return fail("Which task should I delete?");
         const found = await resolveOrExplain(parsed.data.title, api, "delete");
         if ("failure" in found) return found.failure;
@@ -149,7 +145,7 @@ export async function executeTaskTool(sessionId: string, name: string, rawArgs: 
           createdAt: new Date().toISOString(),
         };
         sessionStore.setPendingAction(sessionId, pending); // replaces any earlier unconfirmed request
-        return { ok: true, pendingAction: pending, message: `Delete the task "${found.task.title}"? Confirm to go ahead.` };
+        return { ok: true, pendingAction: pending, message: `Delete the task "${found.task.title}"? Say confirm or cancel.` };
       }
       default:
         return fail(`Unknown task action: ${name}`);

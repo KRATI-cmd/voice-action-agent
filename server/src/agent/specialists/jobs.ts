@@ -3,6 +3,9 @@ import { criteriaStore } from "../../jobs/criteriaStore.js";
 import { describeCriteria } from "../../jobs/parse.js";
 import { criteriaPatchSchema, JobSiteError, type JobSite } from "../../jobs/types.js";
 import { runJobSearch } from "../jobActions.js";
+import { sessionStore } from "../sessionStore.js";
+import { prepareApplicationArgs } from "../actionSchemas.js";
+import { buildJobPrep, describeJobPrep, resolveJob } from "../../jobs/jobPrep.js";
 import type { Specialist } from "./types.js";
 
 const setCriteriaDeclaration: FunctionDeclaration = {
@@ -27,21 +30,31 @@ const searchJobsDeclaration: FunctionDeclaration = {
   parameters: { type: Type.OBJECT, properties: {} },
 };
 
-const TOOLS = new Set(["set_job_criteria", "search_jobs"]);
+const prepareDeclaration: FunctionDeclaration = {
+  name: "prepare_job_application",
+  description: "Prepare an application checklist for one job from the latest search. It does NOT apply to anything. Use for 'help me apply to the first one', 'prepare for the Acme job'.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: { job: { type: Type.STRING, description: "Which listing: its position ('first', '2'), or words from its title or company." } },
+    required: ["job"],
+  },
+};
+
+const TOOLS = new Set(["set_job_criteria", "search_jobs", "prepare_job_application"]);
 
 /** `site` is injectable so tests can use a fake instead of a real browser. */
 export function createJobsSpecialist(getSite?: () => JobSite, opts: { autoCheck?: boolean } = {}): Specialist {
   const autoCheck = opts.autoCheck ?? true;
   return {
     name: "jobs",
-    declarations: [setCriteriaDeclaration, searchJobsDeclaration],
+    declarations: [setCriteriaDeclaration, searchJobsDeclaration, prepareDeclaration],
     handles: (tool) => TOOLS.has(tool),
 
     instructions() {
       return [
         "Jobs: use set_job_criteria when the user says what job they want (role, city, experience, minimum salary), then search_jobs to look. 'Find jobs', 'search Naukri' and 'show me openings' mean search_jobs.",
         `Saved job criteria: ${describeCriteria(criteriaStore.get())}.`,
-        "You can only SEARCH and show jobs. You cannot apply to any job yet. If asked to apply, say applying isn't available yet and that the job link can be opened from the list. Never claim you applied.",
+        "You can SEARCH jobs and PREPARE an application checklist (prepare_job_application) from the latest search. You cannot submit an application. If asked to apply, prepare the checklist and say the user submits it themselves. Never claim you applied.",
       ];
     },
 
@@ -53,6 +66,18 @@ export function createJobsSpecialist(getSite?: () => JobSite, opts: { autoCheck?
         }
         const saved = criteriaStore.update(parsed.data);
         return { ok: true as const, criteria: saved, message: `Saved: ${describeCriteria(saved)}.` };
+      }
+      if (tool === "prepare_job_application") {
+        const parsed = prepareApplicationArgs.safeParse(args ?? {});
+        if (!parsed.success) return { ok: false as const, message: "Which job? Say the first one, or its title or company." };
+        const search = sessionStore.getJobSearch(sessionId);
+        if (!search?.jobs.length) return { ok: false as const, message: "Search for jobs first, then tell me which one to prepare." };
+        const m = resolveJob(parsed.data.job, search);
+        if (m.kind === "none") return { ok: false as const, message: `I couldn't find "${parsed.data.job}" in the latest results.` };
+        if (m.kind === "many") return { ok: false as const, message: `Which one? ${m.jobs.slice(0, 4).map((j) => `${j.title} at ${j.company}`).join("; ")}.` };
+        const prep = buildJobPrep(m.job, search);
+        sessionStore.setJobPrep(sessionId, prep);
+        return { ok: true as const, prep, message: describeJobPrep(prep) };
       }
       try {
         const { result, message } = await runJobSearch(sessionId, "naukri", getSite?.(), { autoCheck });

@@ -10,11 +10,17 @@ if (params.has("key")) {
 
 async function call(path: string, method: "GET" | "POST", body?: unknown): Promise<SessionState> {
   const key = localStorage.getItem("accessKey");
-  const res = await fetch(path, {
-    method,
-    headers: { "content-type": "application/json", ...(key ? { "x-access-key": key } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: { "content-type": "application/json", ...(key ? { "x-access-key": key } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    // A dropped connection surfaces as a bare TypeError ("Failed to fetch"): say what it means instead.
+    throw new Error("I can't reach the server. Check your connection, then try again. Nothing was sent.");
+  }
   const data = (await res.json().catch(() => null)) as SessionState | { message?: string } | null;
   if (data && "phase" in data) return data; // success OR a structured failure: the UI renders either from state
   throw new Error((data as { message?: string } | null)?.message ?? `Request failed (${res.status})`);
