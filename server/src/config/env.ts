@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import dotenv from "dotenv";
 import { z } from "zod";
 
@@ -16,3 +18,16 @@ const envSchema = z.object({
 });
 
 export const env = envSchema.parse(process.env);
+
+// Hosts like Railway have no way to upload files, so the Google OAuth files can be supplied as variables
+// holding the file's JSON. They are written to the usual paths at startup (only if no file is there yet).
+for (const [json, file] of [[process.env.GOOGLE_CREDENTIALS_JSON, env.GOOGLE_CREDENTIALS_PATH], [process.env.GOOGLE_TOKEN_JSON, env.GOOGLE_TOKEN_PATH]] as const) {
+  if (!json || fs.existsSync(file)) continue;
+  try {
+    JSON.parse(json); // refuse to write something that isn't JSON
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, json);
+  } catch {
+    console.warn(`Ignoring ${file === env.GOOGLE_TOKEN_PATH ? "GOOGLE_TOKEN_JSON" : "GOOGLE_CREDENTIALS_JSON"}: it is not valid JSON.`);
+  }
+}

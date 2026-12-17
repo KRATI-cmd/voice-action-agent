@@ -89,7 +89,13 @@ const turnRequestSchema = z.object({
 });
 
 // Serve the web client (../client relative to the server folder) at /
-const clientDir = [path.resolve(process.cwd(), "../client"), path.resolve(process.cwd(), "client")].find(
+// The built React app (web/dist) wins; the old single-file client is the fallback.
+const clientDir = [
+  path.resolve(process.cwd(), "../web/dist"),
+  path.resolve(process.cwd(), "web/dist"),
+  path.resolve(process.cwd(), "../client"),
+  path.resolve(process.cwd(), "client"),
+].find(
   (p) => fs.existsSync(path.join(p, "index.html"))
 );
 if (clientDir) {

@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+.git
+server/.env
+server/.env.*
+!server/.env.example
+server/data
+server/naukri-browser-profile
+server/src/config/google-credentials.json
+server/src/config/google-token.json
