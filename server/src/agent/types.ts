@@ -21,8 +21,12 @@ export interface EmailDraft {
 /** A side-effecting action the agent prepared but the user hasn't confirmed yet. */
 export interface PendingAction {
   id: string;
-  kind: "delete_task";
-  taskId: string;
+  kind: "delete_task" | "apply_job";
+  /** delete_task: the Google Task to remove. */
+  taskId?: string;
+  /** apply_job: the listing to apply to (from the latest search). */
+  jobId?: string;
+  /** What the user sees: the task title, or "Role at Company". */
   title: string;
   createdAt: string;
 }

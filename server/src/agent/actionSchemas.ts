@@ -33,6 +33,9 @@ export const prepareApplicationArgs = z.strictObject({
 });
 export type PrepareApplicationArgs = z.infer<typeof prepareApplicationArgs>;
 
+/** apply_to_job: which listing. This only ASKS for confirmation; it never applies. */
+export const applyJobArgs = z.strictObject({ job: z.string().trim().min(1).max(200) });
+
 /** What the preparation step produces. Stored in the session and shown in the UI; it is advice, not an action taken. */
 export const jobPrepSchema = z.strictObject({
   jobId: z.string(),

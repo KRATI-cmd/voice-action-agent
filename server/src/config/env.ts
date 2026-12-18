@@ -10,6 +10,12 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required"),
   GOOGLE_CREDENTIALS_PATH: z.string().default("./src/config/google-credentials.json"),
   GOOGLE_TOKEN_PATH: z.string().default("./src/config/google-token.json"),
+  // Adzuna job search (free key at developer.adzuna.com). With these set, job search needs no browser or PC.
+  ADZUNA_APP_ID: z.string().optional(),
+  ADZUNA_APP_KEY: z.string().optional(),
+  ADZUNA_COUNTRY: z.string().default("in"),
+  // Which job source the agent uses: "adzuna" or "naukri". Default: adzuna when its keys are set and this is a hosted copy.
+  JOB_SOURCE: z.enum(["adzuna", "naukri"]).optional(),
   NAUKRI_PROFILE_DIR: z.string().default("./naukri-browser-profile"),
   // Shared secret required for /api/* calls that don't come straight from this PC (LAN, tunnel).
   APP_ACCESS_KEY: z.string().optional(),

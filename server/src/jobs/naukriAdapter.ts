@@ -109,6 +109,37 @@ export class NaukriAdapter implements JobSite {
     });
   }
 
+  /**
+   * Clicks Naukri's own Apply button on one job and reports what happened. Only called after the user
+   * confirmed that exact job. It never answers questionnaires, never works around a captcha or sign-in wall,
+   * and treats anything it can't positively recognise as "not applied" rather than guessing success.
+   */
+  async apply(listing: JobListing): Promise<{ applied: boolean; message: string }> {
+    const url = safeJobUrl(listing.url);
+    if (!url) throw new JobSiteError("That job link isn't on Naukri, so I won't open it.", "unexpected_page");
+    return this.withBrowser(async (ctx) => {
+      const page = ctx.pages()[0] ?? (await ctx.newPage());
+      const before = await this.readJobPage(page, url);
+      if (before.alreadyApplied) return { applied: false, message: "Naukri shows you already applied to this job." };
+      if (before.applyType !== "direct") {
+        return { applied: false, message: "This job doesn't have Naukri's own Apply button (it applies on the company's website), so I didn't apply. Open it to apply there." };
+      }
+      await pause(800, 1800);
+      await page.locator("#apply-button").first().click({ timeout: 8000 });
+      // Give the page time to react, then look for a clear outcome.
+      for (let i = 0; i < 10; i++) {
+        await pause(900, 1400);
+        await this.guard(page);
+        const out = (await page.evaluate(APPLY_RESULT_SCRIPT)) as { applied: boolean; questions: boolean };
+        if (out.applied) return { applied: true, message: `Applied to ${listing.title} at ${listing.company} on Naukri.` };
+        if (out.questions) {
+          return { applied: false, message: "Naukri is asking extra questions for this job, so I stopped without submitting. Open the job and answer them yourself." };
+        }
+      }
+      return { applied: false, message: "I couldn't confirm that Naukri accepted the application. Check the job page or your Applied list before trying again." };
+    });
+  }
+
   private async readJobPage(page: Page, url: string): Promise<JobDetails> {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
     await this.guard(page);
@@ -215,6 +246,15 @@ const CARDS_SCRIPT = `(() => {
       posted: pick(".job-post-day, [class*='post-day']"),
     };
   });
+})()`;
+
+const APPLY_RESULT_SCRIPT = `(() => {
+  const text = (document.body.innerText || "").toLowerCase();
+  const btn = (document.querySelector("#apply-button")?.textContent ?? "").trim().toLowerCase();
+  const applied = /successfully applied|application (has been )?(sent|submitted)|you have applied/.test(text) || btn === "applied";
+  const questions = Boolean(document.querySelector("[class*='chatbot'], [class*='questionnaire'], [class*='screening']"))
+    || /answer the following|recruiter has (added|asked)|questions? from the recruiter/.test(text);
+  return { applied, questions: !applied && questions };
 })()`;
 
 const DETAILS_READY = "#apply-button, #company-site-button, [class*='dang-inner-html']";

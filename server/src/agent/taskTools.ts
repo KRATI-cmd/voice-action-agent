@@ -164,7 +164,9 @@ export interface ConfirmResult {
 }
 
 /** Runs the prepared action only if the user's confirmation names exactly that pending action and it is fresh. */
-export async function confirmPendingAction(sessionId: string, actionId: string, api: TasksApi): Promise<ConfirmResult> {
+export type JobApplier = (sessionId: string, pending: PendingAction) => Promise<{ applied: boolean; message: string }>;
+
+export async function confirmPendingAction(sessionId: string, actionId: string, api: TasksApi, applier?: JobApplier): Promise<ConfirmResult> {
   const pending = sessionStore.getPendingAction(sessionId);
   if (!pending) return { status: 404, body: { success: false, message: "Nothing is waiting for confirmation." } };
   if (pending.id !== actionId) {
@@ -176,8 +178,18 @@ export async function confirmPendingAction(sessionId: string, actionId: string, 
   }
   // Clear first so a double tap can't run it twice.
   sessionStore.setPendingAction(sessionId, null);
+  if (pending.kind === "apply_job") {
+    if (!applier) return { status: 501, body: { success: false, message: "Applying isn't available here." } };
+    try {
+      const r = await applier(sessionId, pending);
+      return { status: r.applied ? 200 : 422, body: { success: r.applied, message: r.message } };
+    } catch (error) {
+      // The outcome is unknown, so never put it back for a retry: a second click could apply twice.
+      return { status: 502, body: { success: false, message: error instanceof Error && error.name === "JobSiteError" ? error.message : "I couldn't finish applying, and I can't tell whether Naukri got it. Check your Applied list on Naukri before trying again." } };
+    }
+  }
   try {
-    if (pending.kind === "delete_task") await api.remove(pending.taskId);
+    if (pending.kind === "delete_task") await api.remove(pending.taskId!);
     return { status: 200, body: { success: true, message: `Deleted the task "${pending.title}".` } };
   } catch (error) {
     sessionStore.setPendingAction(sessionId, pending); // let the user retry
@@ -188,5 +200,5 @@ export async function confirmPendingAction(sessionId: string, actionId: string, 
 export function cancelPendingAction(sessionId: string): ConfirmResult {
   const pending = sessionStore.getPendingAction(sessionId);
   sessionStore.setPendingAction(sessionId, null);
-  return { status: 200, body: { success: true, message: pending ? `Okay, I won't delete "${pending.title}".` : "Nothing to cancel." } };
+  return { status: 200, body: { success: true, message: pending ? `Okay, I won't ${pending.kind === "apply_job" ? "apply to" : "delete"} "${pending.title}".` : "Nothing to cancel." } };
 }

@@ -2,6 +2,7 @@ import path from "node:path";
 import { env } from "../config/env.js";
 import { log, timed } from "../logger.js";
 import { NaukriAdapter } from "./naukriAdapter.js";
+import { AdzunaAdapter } from "./adzunaAdapter.js";
 import { dedupeListings, meetsExperience, meetsPostedWithin, meetsSalaryFloor } from "./parse.js";
 import { JobSiteError, type JobCriteria, type JobListing, type JobSearchResult, type JobSite, type SiteId } from "./types.js";
 
@@ -12,10 +13,21 @@ export function createSites(): Record<SiteId, JobSite | undefined> {
   return {
     naukri: new NaukriAdapter(path.resolve(process.cwd(), env.NAUKRI_PROFILE_DIR), { headless: process.env.NAUKRI_HEADLESS === "true" }),
     linkedin: undefined,
+    adzuna: env.ADZUNA_APP_ID && env.ADZUNA_APP_KEY
+      ? new AdzunaAdapter({ appId: env.ADZUNA_APP_ID, appKey: env.ADZUNA_APP_KEY, country: env.ADZUNA_COUNTRY })
+      : undefined,
   };
 }
 
 export const sites = createSites();
+
+const isHosted = () => Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID);
+
+/** The source the agent searches: Adzuna when it is configured and either chosen or this is a hosted copy, else Naukri. */
+export function activeSiteId(registry: Record<SiteId, JobSite | undefined> = sites): SiteId {
+  if (!registry.adzuna) return "naukri";
+  return env.JOB_SOURCE === "adzuna" || (env.JOB_SOURCE === undefined && isHosted()) ? "adzuna" : "naukri";
+}
 
 export function getSite(id: SiteId, registry: Record<SiteId, JobSite | undefined> = sites): JobSite {
   const site = registry[id];

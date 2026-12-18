@@ -22,7 +22,7 @@ export interface EmailDraft {
 
 export interface PendingAction {
   id: string;
-  kind: "delete_task";
+  kind: "delete_task" | "apply_job";
   title: string;
 }
 
@@ -39,7 +39,7 @@ export type ApplyType = "direct" | "company_site" | "unknown";
 
 export interface JobListing {
   id: string;
-  site: "naukri" | "linkedin";
+  site: "naukri" | "linkedin" | "adzuna";
   title: string;
   company: string;
   location: string;
@@ -54,7 +54,7 @@ export interface JobListing {
 }
 
 export interface JobSearchResult {
-  site: "naukri" | "linkedin";
+  site: "naukri" | "linkedin" | "adzuna";
   criteria: JobCriteria;
   searchedAt: string;
   jobs: JobListing[];

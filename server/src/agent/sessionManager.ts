@@ -1,7 +1,8 @@
 import { sessionStore } from "./sessionStore.js";
 import { runAgentTurn } from "./router.js";
 import { approveAndSend, type ApproveOptions } from "./approvalGuard.js";
-import { confirmPendingAction, cancelPendingAction } from "./taskTools.js";
+import { confirmPendingAction, cancelPendingAction, type JobApplier } from "./taskTools.js";
+import { executeApply } from "./jobActions.js";
 import { withSessionLock } from "./sessionLock.js";
 import { invalidRecipients } from "./emailTools.js";
 import { googleTasksApi, type TasksApi } from "../services/tasksService.js";
@@ -71,6 +72,7 @@ export function sessionState(sessionId: string, spokenResponse = "", extra: Part
 // Spoken intents handled here (not by the model) so "send" can never be reinterpreted or hallucinated.
 const YES_SEND = /^\s*(yes|yeah|yep|confirm(ed)?)\b[\s,.!]*(please\s+)?(send|go ahead)(\s+(it|the email|now|it now))?[\s.!]*$/i;
 const SEND_ONLY = /^\s*(please\s+)?send(\s+(it|the email|it now|now))?[\s.!]*$/i;
+const YES_APPLY = /^\s*(?:(?:yes|yeah|yep|confirm(?:ed)?|go ahead)[\s,.!]+)?apply(?:\s+(?:now|to it|for it|please))?[\s.!]*$/i;
 const YES_WORD = "yes|yeah|yep|yup|sure|ok|okay|confirm(?:ed)?|do it|go ahead|delete it|remove it";
 const YES_PENDING = new RegExp(`^\\s*(?:${YES_WORD})(?:[\\s,.!]+(?:${YES_WORD}|please|that))*[\\s.!]*$`, "i");
 // Only a bare "no" / "cancel" counts. "No wait, delete milk instead" is a correction and must reach the model.
@@ -80,6 +82,8 @@ const CANCEL = new RegExp(`^\\s*(?:${NO_WORD})(?:[\\s,.!]+(?:${NO_WORD}|please|t
 export interface ManagerDeps {
   sender: ApproveOptions;
   tasksApi?: TasksApi;
+  /** Runs a confirmed job application. Defaults to the real one; tests inject a fake. */
+  jobApplier?: JobApplier;
 }
 
 /** A tiny result carrier so each branch can return a status alongside the state. */
@@ -113,7 +117,13 @@ export async function handleTurn(sessionId: string, prompt: string, deps: Manage
   // 1) A pending non-email action ("delete task X?") consumes yes / no first.
   const pending = sessionStore.getPendingAction(sessionId);
   if (pending) {
-    if (YES_PENDING.test(text)) return resolveAction(sessionId, pending.id, true, deps);
+    if (pending.kind === "apply_job") {
+      // Applying can't be undone, so a bare "yes" (which background speech or an echo can produce) is not enough.
+      if (YES_APPLY.test(text)) return resolveAction(sessionId, pending.id, true, deps);
+      if (YES_PENDING.test(text)) {
+        return ok(sessionState(sessionId, `To apply to ${pending.title}, say "yes, apply" or tap Confirm. Say cancel to stop.`));
+      }
+    } else if (YES_PENDING.test(text)) return resolveAction(sessionId, pending.id, true, deps);
     if (CANCEL.test(text)) return resolveAction(sessionId, pending.id, false, deps);
   }
 
@@ -168,7 +178,7 @@ export function cancelSendApproval(sessionId: string): Promise<ManagerResult> {
 
 async function resolveAction(sessionId: string, actionId: string, approve: boolean, deps: ManagerDeps): Promise<ManagerResult> {
   const result = await withSessionLock(sessionId, async () =>
-    approve ? confirmPendingAction(sessionId, actionId, deps.tasksApi ?? googleTasksApi) : cancelPendingAction(sessionId)
+    approve ? confirmPendingAction(sessionId, actionId, deps.tasksApi ?? googleTasksApi, deps.jobApplier ?? ((sid, p) => executeApply(sid, p))) : cancelPendingAction(sessionId)
   );
   const body = result.body as { success?: boolean; message?: string; replyText?: string };
   const message = body.message ?? body.replyText ?? (approve ? "Done." : "Okay, cancelled.");

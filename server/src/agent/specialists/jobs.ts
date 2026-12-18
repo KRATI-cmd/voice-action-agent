@@ -2,7 +2,7 @@ import { Type, type FunctionDeclaration } from "@google/genai";
 import { criteriaStore } from "../../jobs/criteriaStore.js";
 import { describeCriteria } from "../../jobs/parse.js";
 import { criteriaPatchSchema, JobSiteError, type JobSite } from "../../jobs/types.js";
-import { runJobSearch } from "../jobActions.js";
+import { prepareApply, runJobSearch } from "../jobActions.js";
 import { sessionStore } from "../sessionStore.js";
 import { prepareApplicationArgs } from "../actionSchemas.js";
 import { buildJobPrep, describeJobPrep, resolveJob } from "../../jobs/jobPrep.js";
@@ -26,7 +26,7 @@ const setCriteriaDeclaration: FunctionDeclaration = {
 
 const searchJobsDeclaration: FunctionDeclaration = {
   name: "search_jobs",
-  description: "Search Naukri for jobs using the saved criteria and show the list. Read-only: it never applies to anything.",
+  description: "Search for jobs using the saved criteria and show the list. Read-only: it never applies to anything.",
   parameters: { type: Type.OBJECT, properties: {} },
 };
 
@@ -40,21 +40,31 @@ const prepareDeclaration: FunctionDeclaration = {
   },
 };
 
-const TOOLS = new Set(["set_job_criteria", "search_jobs", "prepare_job_application"]);
+const applyDeclaration: FunctionDeclaration = {
+  name: "apply_to_job",
+  description: "Apply to one Naukri job from the latest search. This does NOT apply by itself: it asks the user to confirm first. Use only when the user clearly says to apply ('apply to the first one').",
+  parameters: {
+    type: Type.OBJECT,
+    properties: { job: { type: Type.STRING, description: "Which listing: its position ('first', '2'), or words from its title or company." } },
+    required: ["job"],
+  },
+};
+
+const TOOLS = new Set(["set_job_criteria", "search_jobs", "prepare_job_application", "apply_to_job"]);
 
 /** `site` is injectable so tests can use a fake instead of a real browser. */
 export function createJobsSpecialist(getSite?: () => JobSite, opts: { autoCheck?: boolean } = {}): Specialist {
   const autoCheck = opts.autoCheck ?? true;
   return {
     name: "jobs",
-    declarations: [setCriteriaDeclaration, searchJobsDeclaration, prepareDeclaration],
+    declarations: [setCriteriaDeclaration, searchJobsDeclaration, prepareDeclaration, applyDeclaration],
     handles: (tool) => TOOLS.has(tool),
 
     instructions() {
       return [
-        "Jobs: use set_job_criteria when the user says what job they want (role, city, experience, minimum salary), then search_jobs to look. 'Find jobs', 'search Naukri' and 'show me openings' mean search_jobs.",
+        "Jobs: use set_job_criteria when the user says what job they want (role, city, experience, minimum salary), then search_jobs to look. 'Find jobs', 'search Naukri', 'search for jobs' and 'show me openings' mean search_jobs.",
         `Saved job criteria: ${describeCriteria(criteriaStore.get())}.`,
-        "You can SEARCH jobs and PREPARE an application checklist (prepare_job_application) from the latest search. You cannot submit an application. If asked to apply, prepare the checklist and say the user submits it themselves. Never claim you applied.",
+        "You can SEARCH jobs, PREPARE a checklist (prepare_job_application) and ask to APPLY (apply_to_job) to Naukri jobs. apply_to_job never applies by itself: it asks the user to confirm. Say it is waiting for confirmation, never that you applied.",
       ];
     },
 
@@ -66,6 +76,10 @@ export function createJobsSpecialist(getSite?: () => JobSite, opts: { autoCheck?
         }
         const saved = criteriaStore.update(parsed.data);
         return { ok: true as const, criteria: saved, message: `Saved: ${describeCriteria(saved)}.` };
+      }
+      if (tool === "apply_to_job") {
+        const r = await prepareApply(sessionId, args, getSite?.());
+        return r.ok ? { ok: true as const, pendingAction: r.pending, message: r.message } : { ok: false as const, message: r.message };
       }
       if (tool === "prepare_job_application") {
         const parsed = prepareApplicationArgs.safeParse(args ?? {});
@@ -80,7 +94,7 @@ export function createJobsSpecialist(getSite?: () => JobSite, opts: { autoCheck?
         return { ok: true as const, prep, message: describeJobPrep(prep) };
       }
       try {
-        const { result, message } = await runJobSearch(sessionId, "naukri", getSite?.(), { autoCheck });
+        const { result, message } = await runJobSearch(sessionId, undefined, getSite?.(), { autoCheck });
         return { ok: true as const, jobCount: result.jobs.length, message };
       } catch (error) {
         if (error instanceof JobSiteError) return { ok: false as const, code: error.code, message: error.message };

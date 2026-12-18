@@ -11,8 +11,8 @@ import { executeReviseEmail, invalidRecipients, isValidEmail } from "./agent/ema
 import { contactStore } from "./agent/contacts.js";
 import { criteriaStore } from "./jobs/criteriaStore.js";
 import { criteriaPatchSchema, JobSiteError } from "./jobs/types.js";
-import { sites } from "./jobs/jobService.js";
-import { runJobSearch, runCheckApply, runCheckAll } from "./agent/jobActions.js";
+import { activeSiteId, sites } from "./jobs/jobService.js";
+import { runJobSearch, runCheckApply, runCheckAll, prepareApply, executeApply } from "./agent/jobActions.js";
 import { approveAndSend } from "./agent/approvalGuard.js";
 import { withSessionLock } from "./agent/sessionLock.js";
 import { friendlyError } from "./agent/userErrors.js";
@@ -265,7 +265,7 @@ app.post("/api/action/confirm", async (req, res) => {
     return;
   }
   const result = await withSessionLock(parsed.data.sessionId, () =>
-    confirmPendingAction(parsed.data.sessionId, parsed.data.actionId, googleTasksApi)
+    confirmPendingAction(parsed.data.sessionId, parsed.data.actionId, googleTasksApi, (sid, p) => executeApply(sid, p))
   );
   log.info("action_confirm", { sessionId: parsed.data.sessionId, actionId: parsed.data.actionId, status: result.status });
   res.status(result.status).json(result.body);
@@ -343,8 +343,9 @@ app.put("/api/jobs/criteria", (req, res) => {
 });
 
 app.get("/api/jobs/status", async (req, res) => {
-  const naukri = await sites.naukri!.status();
-  res.json({ success: true, naukri, canConnectHere: isDirectLocal(req) });
+  const source = activeSiteId();
+  const naukri = await (sites[source] ?? sites.naukri!).status();
+  res.json({ success: true, naukri, source, canConnectHere: isDirectLocal(req) });
 });
 
 // Opens a real Chrome window on THIS PC for the user to sign in. Only from the PC itself, like /auth/google.
@@ -373,10 +374,24 @@ app.post("/api/session/:id/jobs/search", async (req, res) => {
   const id = sessionIdParam.safeParse(req.params.id);
   if (!id.success) { res.status(400).json({ success: false, message: "Invalid session id" }); return; }
   try {
-    const { message } = await withSessionLock(id.data, () => runJobSearch(id.data, "naukri", undefined, { autoCheck: true }));
+    const { message } = await withSessionLock(id.data, () => runJobSearch(id.data, undefined, undefined, { autoCheck: true }));
     res.json(sessionState(id.data, message));
   } catch (error) {
     jobsError(res, id.data, error);
+  }
+});
+
+// "Apply" on a job card: only ASKS for confirmation (the approval card then appears); nothing is applied here.
+app.post("/api/session/:id/jobs/apply", async (req, res) => {
+  const id = sessionIdParam.safeParse(req.params.id);
+  const body = z.object({ jobId: z.string().min(1) }).safeParse(req.body);
+  if (!id.success || !body.success) { res.status(400).json({ success: false, message: "Invalid request" }); return; }
+  try {
+    const r = await withSessionLock(id.data, () => prepareApply(id.data, body.data.jobId));
+    res.status(r.ok ? 200 : 409).json(sessionState(id.data, r.message, { success: r.ok, ...(r.ok ? {} : { code: "cannot_apply" }) }));
+  } catch (error) {
+    log.error("apply_prepare_failed", { sessionId: id.data, error });
+    res.status(500).json(sessionState(id.data, friendlyError(error).message, { success: false, code: "unknown" }));
   }
 });
 

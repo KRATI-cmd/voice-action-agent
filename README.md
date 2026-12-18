@@ -37,6 +37,11 @@ browser (web/)                         server (server/src)
 - **Phases** are derived, not stored: `idle`, `drafting`, `awaiting_send_approval`, `sending`, `sent`, `awaiting_action_confirmation`.
 - **Specialists.** Each area implements one interface (`specialists/types.ts`); adding one does not touch the router.
 
+## Job search sources
+- **Adzuna** (default on a hosted copy when `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` are set): an API, so it works from any device with no PC. Each result opens the job's own page, where you apply yourself.
+- **Naukri** (default on your PC): drives a real Chrome window with your own sign-in; needs a PC.
+Set `JOB_SOURCE` to force one.
+
 ## Safety rules (each has tests)
 
 - The model has no send tool. "Send it" is handled by `sessionManager` and only opens the approval step.

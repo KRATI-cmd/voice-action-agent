@@ -198,6 +198,7 @@ export function App({ sessionId = getSessionId(), speakReplies: speakAllowed = t
             await jobsApi.saveCriteria(c);
             return { ...(await api.state(sessionId)), spokenResponse: "Search criteria saved." };
           })}
+          onApply={(jobId) => run(null, () => api.jobApply(sessionId, jobId))}
           onSaveAndSearch={(c) => run(null, async () => {
             await jobsApi.saveCriteria(c);
             return api.jobSearch(sessionId);

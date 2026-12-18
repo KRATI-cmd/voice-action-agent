@@ -213,10 +213,10 @@ describe("read-only guarantee", () => {
     expect(site.apply).not.toHaveBeenCalled();
   });
 
-  it("the model is given no apply tool", () => {
+  it("the only apply tool the model has just asks for confirmation (see applyJob.test.ts)", () => {
     const names = specialists.flatMap((sp) => sp.declarations.map((d) => d.name));
     expect(names).toEqual(expect.arrayContaining(["set_job_criteria", "search_jobs"]));
-    expect(names.filter((x) => /apply/i.test(x!))).toEqual([]);
+    expect(names.filter((x) => /apply/i.test(x!))).toEqual(["apply_to_job"]);
   });
 });
 

@@ -28,7 +28,7 @@ function server(handler: Handler) {
 const status = (loggedIn: boolean, canConnectHere = true) => ({ success: true, naukri: { loggedIn, loginInProgress: false }, canConnectHere });
 
 describe("Jobs panel", () => {
-  it("shows the saved criteria, and search results with no apply button anywhere", async () => {
+  it("shows the saved criteria and the search results", async () => {
     server((url) => (url.includes("/jobs/status") ? status(true) : url.endsWith("/jobs/search") ? withJobs([job("1"), job("2", { applyType: "direct", checked: true })], { checking: true, signedIn: true }) : base));
     const user = userEvent.setup();
     render(<App sessionId="j1" speakReplies={false} />);
@@ -45,9 +45,7 @@ describe("Jobs panel", () => {
     expect(within(list).getByText("Checking…")).toBeInTheDocument(); // job 1, still being checked
     expect(list).toHaveTextContent(/Checking each job on Naukri/);
     expect(list).toHaveTextContent(/hidden: 3 outside your experience, 2 below your salary floor/);
-    expect(list).toHaveTextContent(/nothing is applied to/i);
-    // read-only: no control that applies
-    expect(screen.queryByRole("button", { name: /^apply/i })).toBeNull();
+    expect(list).toHaveTextContent(/nothing is applied until you confirm/i);
     expect(within(list).getAllByRole("link", { name: /open/i })[0]).toHaveAttribute("href", "https://www.naukri.com/job-1");
     expect(within(list).getAllByRole("link", { name: /open/i })[0]).toHaveAttribute("rel", expect.stringContaining("noopener"));
   });
@@ -173,5 +171,26 @@ describe("Jobs panel", () => {
     expect(list).toHaveTextContent(/Connect Naukri \(button above\) so jobs you've already applied to can be hidden/);
     expect(list).toHaveTextContent(/verification check/);
     expect(within(list).getByText(/Applied status unknown \(not signed in\)/)).toBeInTheDocument();
+  });
+
+  it("Apply only opens a confirmation card: it never applies on its own", async () => {
+    const asked: string[] = [];
+    server((url, init) => {
+      if (url.includes("/jobs/status")) return status(true);
+      if (url.endsWith("/jobs/search")) return withJobs([job("2", { applyType: "direct", checked: true })], { signedIn: true });
+      if (url.endsWith("/jobs/apply")) {
+        asked.push(String(init?.body));
+        return { ...base, phase: "awaiting_action_confirmation", pendingAction: { id: "p1", kind: "apply_job", title: "Role 2 at Acme" }, spokenResponse: "Apply to Role 2 at Acme on Naukri?" };
+      }
+      return base;
+    });
+    const user = userEvent.setup();
+    render(<App sessionId="j2" speakReplies={false} />);
+    await user.click(await screen.findByRole("button", { name: /save & search/i }));
+    const list = await screen.findByLabelText("Job results");
+    await user.click(within(list).getByRole("button", { name: "Apply" }));
+    expect(await screen.findByRole("button", { name: "Confirm apply" })).toBeInTheDocument();
+    expect(screen.getByText(/can't be undone/i)).toBeInTheDocument();
+    expect(asked).toEqual([JSON.stringify({ jobId: "2" })]); // only the request to ASK was sent
   });
 });

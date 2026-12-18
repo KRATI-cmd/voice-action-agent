@@ -9,7 +9,7 @@ export const tasksSpecialist: Specialist = {
   instructions(session) {
     return [
       "delete_task never deletes by itself: it asks the user to confirm. Never claim something was deleted. If the user is just chatting or asking a question, answer briefly without calling a tool.",
-      session.pendingAction ? `There is an unconfirmed request waiting for the user: delete the task "${session.pendingAction.title}". Do not repeat it.` : "",
+      session.pendingAction ? `There is an unconfirmed request waiting for the user: ${session.pendingAction.kind === "apply_job" ? "apply to" : "delete the task"} "${session.pendingAction.title}". Do not repeat it.` : "",
     ];
   },
 

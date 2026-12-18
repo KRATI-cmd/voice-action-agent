@@ -35,6 +35,7 @@ export const api = {
     call(`/api/session/${enc(id)}/edit`, "POST", { draftId, ...fields }),
   jobSearch: (id: string) => call(`/api/session/${enc(id)}/jobs/search`, "POST", {}),
   checkAll: (id: string) => call(`/api/session/${enc(id)}/jobs/check-all`, "POST", {}),
+  jobApply: (id: string, jobId: string) => call(`/api/session/${enc(id)}/jobs/apply`, "POST", { jobId }),
   checkApply: (id: string, jobId: string) => call(`/api/session/${enc(id)}/jobs/check-apply`, "POST", { jobId }),
   requestSend: (id: string, draftId: string, revisionCount: number) =>
     call(`/api/session/${enc(id)}/request-send`, "POST", { draftId, revisionCount }),
@@ -88,7 +89,7 @@ async function jobsCall<T>(method: "GET" | "PUT" | "POST", path: string, body?: 
 }
 
 export const jobsApi = {
-  status: () => jobsCall<{ naukri: NaukriStatus; canConnectHere: boolean }>("GET", "/status"),
+  status: () => jobsCall<{ naukri: NaukriStatus; canConnectHere: boolean; source?: "naukri" | "adzuna" }>("GET", "/status"),
   connectNaukri: () => jobsCall<{ message: string }>("POST", "/naukri/login", {}),
   saveCriteria: (c: Partial<import("./types").JobCriteria>) => jobsCall<{ criteria: import("./types").JobCriteria }>("PUT", "/criteria", c),
 };

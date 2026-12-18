@@ -34,7 +34,7 @@ export type JobCriteriaPatch = z.infer<typeof criteriaPatchSchema>;
 
 export const EMPTY_CRITERIA: JobCriteria = { keywords: "", location: "", experienceYears: null, minSalaryLakhs: null, postedWithinDays: null, hideApplied: true };
 
-export type SiteId = "naukri" | "linkedin";
+export type SiteId = "naukri" | "linkedin" | "adzuna";
 
 /** direct: the site's own Apply button. company_site: sends you to the employer's site. unknown: not checked yet. */
 export type ApplyType = "direct" | "company_site" | "unknown";
