@@ -150,6 +150,10 @@ export class NaukriAdapter implements JobSite {
   }
 
   private async open(headless: boolean): Promise<BrowserContext> {
+    // A hosted copy (Railway, Docker) has no Chrome and no screen to sign in on: say so instead of a misleading "close other windows".
+    if (process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID || process.env.JOBS_UNAVAILABLE === "1") {
+      throw new JobSiteError("Job search needs Chrome on the computer that runs the server, so it isn't available on this online copy. Run the app on your PC to search jobs. Email, reminders and everything else work here.", "not_enabled");
+    }
     const { chromium } = await import("playwright");
     fs.mkdirSync(this.profileDir, { recursive: true });
     try {
