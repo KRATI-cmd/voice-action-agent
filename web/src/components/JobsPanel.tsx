@@ -78,7 +78,7 @@ export function JobsPanel({ criteria, result, busy, onSaveCriteria, onSaveAndSea
         {!status?.naukri?.loggedIn && (
           status?.canConnectHere === false
             ? <small className="muted">To connect, open this page on the PC running the server. The sign-in window opens there.</small>
-            : <button onClick={connect} disabled={status?.naukri?.loginInProgress}>Connect Naukri (opens Chrome on the PC)</button>
+            : <button onClick={connect} disabled={status?.naukri?.loginInProgress}>Connect Naukri (opens a sign-in window on the server)</button>
         )}
         {notice && <small className="muted" role="status">{notice}</small>}
         </>)}
@@ -125,7 +125,7 @@ export function JobsPanel({ criteria, result, busy, onSaveCriteria, onSaveAndSea
           {result.note && <p className="warn">{result.note}</p>}
           {!adzuna && result.checking && (
             <p className="heard" role="status">
-              Checking each job on Naukri (opens Chrome on the PC, about 20 seconds per job)…
+              Checking each job on Naukri (about 20 seconds per job)…
             </p>
           )}
           {result.checkError && <p className="warn">{result.checkError}</p>}

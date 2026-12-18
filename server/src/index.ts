@@ -345,12 +345,16 @@ app.put("/api/jobs/criteria", (req, res) => {
 app.get("/api/jobs/status", async (req, res) => {
   const source = activeSiteId();
   const naukri = await (sites[source] ?? sites.naukri!).status();
-  res.json({ success: true, naukri, source, canConnectHere: isDirectLocal(req) });
+  res.json({ success: true, naukri, source, canConnectHere: canStartNaukriLogin(req) });
 });
 
 // Opens a real Chrome window on THIS PC for the user to sign in. Only from the PC itself, like /auth/google.
+// The sign-in window opens on the machine running the server. A PC can start it itself; a cloud VM (where nobody
+// sits at the machine) lets a caller holding the access key start it, because the window is watched through noVNC.
+const canStartNaukriLogin = (req: express.Request) => isDirectLocal(req) || (process.env.NAUKRI_REMOTE_LOGIN === "1" && hasValidKey(req));
+
 app.post("/api/jobs/naukri/login", (req, res) => {
-  if (!isDirectLocal(req)) {
+  if (!canStartNaukriLogin(req)) {
     res.status(403).json({ success: false, message: "Connect Naukri from the server PC: the sign-in window opens there." });
     return;
   }
@@ -358,7 +362,7 @@ app.post("/api/jobs/naukri/login", (req, res) => {
     () => log.info("naukri_connected"),
     (error) => log.warn("naukri_login_failed", { error })
   );
-  res.status(202).json({ success: true, message: "A Chrome window is opening on the PC. Sign in to Naukri there." });
+  res.status(202).json({ success: true, message: process.env.NAUKRI_REMOTE_LOGIN === "1" ? "A sign-in window is opening on the server. Open the remote screen link to sign in to Naukri there." : "A Chrome window is opening on the PC. Sign in to Naukri there." });
 });
 
 const jobsError = (res: express.Response, sessionId: string, error: unknown) => {

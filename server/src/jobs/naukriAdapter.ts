@@ -189,10 +189,12 @@ export class NaukriAdapter implements JobSite {
     fs.mkdirSync(this.profileDir, { recursive: true });
     try {
       return await chromium.launchPersistentContext(this.profileDir, {
-        channel: "chrome", // the user's installed Chrome: looks and behaves like their browser
+        // The installed Chrome looks and behaves like the user's own browser. A server without Chrome (ARM) names a Chromium instead.
+        ...(process.env.NAUKRI_CHROME_PATH ? { executablePath: process.env.NAUKRI_CHROME_PATH } : { channel: "chrome" as const }),
         headless,
         viewport: { width: 1280, height: 900 },
-        args: ["--disable-blink-features=AutomationControlled"],
+        // In a container Chrome can't use its sandbox as root, and /dev/shm is tiny: both only when asked for (cloud VM).
+        args: ["--disable-blink-features=AutomationControlled", ...(process.env.NAUKRI_NO_SANDBOX === "1" ? ["--no-sandbox", "--disable-dev-shm-usage"] : [])],
       });
     } catch (error) {
       log.error("naukri_browser_launch_failed", { error });

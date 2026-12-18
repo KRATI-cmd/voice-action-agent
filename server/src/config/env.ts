@@ -15,7 +15,7 @@ const envSchema = z.object({
   ADZUNA_APP_KEY: z.string().optional(),
   ADZUNA_COUNTRY: z.string().default("in"),
   // Which job source the agent uses: "adzuna" or "naukri". Default: adzuna when its keys are set and this is a hosted copy.
-  JOB_SOURCE: z.enum(["adzuna", "naukri"]).optional(),
+  JOB_SOURCE: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v), z.enum(["adzuna", "naukri"]).optional()),
   NAUKRI_PROFILE_DIR: z.string().default("./naukri-browser-profile"),
   // Shared secret required for /api/* calls that don't come straight from this PC (LAN, tunnel).
   APP_ACCESS_KEY: z.string().optional(),

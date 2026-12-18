@@ -1,0 +1,13 @@
+{$DOMAIN} {
+	# The remote screen shows a signed-in browser: it needs its own password on top of the VNC one.
+	handle /screen/* {
+		basic_auth {
+			{$SCREEN_USER} {$SCREEN_PASS_HASH}
+		}
+		uri strip_prefix /screen
+		reverse_proxy app:6080
+	}
+	handle {
+		reverse_proxy app:3001
+	}
+}

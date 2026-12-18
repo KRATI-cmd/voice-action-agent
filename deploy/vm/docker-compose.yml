@@ -1,0 +1,30 @@
+# Run on a small Linux VM:  docker compose up -d --build
+# Caddy gives the app a free HTTPS address (the microphone needs https) and puts a login in front of the remote screen.
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/vm/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    shm_size: "1gb"
+    volumes:
+      - naukri-profile:/app/server/naukri-browser-profile   # your Naukri sign-in
+      - app-data:/app/server/data                           # sessions and contacts
+      - google-config:/app/server/src/config                # Google token, if you connect Gmail
+    expose: ["3001", "6080"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+      SCREEN_USER: ${SCREEN_USER:-admin}
+      SCREEN_PASS_HASH: ${SCREEN_PASS_HASH}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [app]
+
+volumes: { naukri-profile: {}, app-data: {}, google-config: {}, caddy-data: {} }
